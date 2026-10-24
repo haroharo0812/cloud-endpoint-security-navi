@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1324" height="577.6" viewBox="0 0 1324 577.6" font-family="'Yu Gothic UI','Meiryo UI','Segoe UI',sans-serif">
+<title>AWS Systems Manager Session Manager (管理者アクセス)</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7b8794"/></marker></defs>
+<rect x="0" y="0" width="1324" height="577.6" rx="0" fill="#ffffff"/>
+<text x="24" y="46" font-size="18" fill="#1f2933" text-anchor="start" font-weight="bold">[AWS] AWS Systems Manager Session Manager (管理者アクセス)</text>
+<text x="24" y="66" font-size="12" fill="#52606d" text-anchor="start">管理者アクセス</text>
+<rect x="6" y="207.6" width="238" height="294" rx="10" fill="#f4f6f8"/>
+<text x="16" y="491.6" font-size="12" fill="#52606d" text-anchor="start" font-weight="bold">社外</text>
+<rect x="252" y="207.6" width="268" height="294" rx="10" fill="#fdf6e9"/>
+<text x="262" y="491.6" font-size="12" fill="#8a5a00" text-anchor="start" font-weight="bold">インターネット</text>
+<rect x="528" y="207.6" width="790" height="294" rx="10" fill="#fff4e5"/>
+<text x="538" y="491.6" font-size="12" fill="#9a5b00" text-anchor="start" font-weight="bold">AWS</text>
+<rect x="24" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="32" y="240.6" width="32" height="17" rx="4" fill="#e6edf7"/>
+<text x="38" y="252.1" font-size="10.5" fill="#1e5aa8">端末</text>
+<text x="32" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">管理者端末 (AWS CLI +</text>
+<text x="32" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">Session Manager</text>
+<text x="32" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">プラグイン …</text>
+<rect x="24" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="30" y="348.1" font-size="10.5" fill="#1d6b36">IAM ポリシーで接続先ノードと…</text>
+<line x1="198" y1="279.6" x2="296" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="247" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">HTTPS 443 (TLS</text>
+<text x="247" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">1.2 / 1.3、要求は</text>
+<text x="247" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">SigV4 署名)</text>
+<rect x="300" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="308" y="240.6" width="82" height="17" rx="4" fill="#e6edf7"/>
+<text x="314" y="252.1" font-size="10.5" fill="#1e5aa8">インターネット</text>
+<text x="308" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">インターネット (または</text>
+<text x="308" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">DX / VPN)</text>
+<rect x="300" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="306" y="348.1" font-size="10.5" fill="#1d6b36">KMS によるセッションデータ暗…</text>
+<line x1="474" y1="279.6" x2="572" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="523" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">HTTPS 443 (SSM</text>
+<text x="523" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">Agent →</text>
+<text x="523" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">エンドポイント、外</text>
+<text x="523" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">向きのみ)</text>
+<rect x="576" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="584" y="240.6" width="52" height="17" rx="4" fill="#e6edf7"/>
+<text x="590" y="252.1" font-size="10.5" fill="#1e5aa8">接続終端</text>
+<text x="584" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">VPC インターフェイスエ</text>
+<text x="584" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ンドポイント (ssm /</text>
+<text x="584" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ssmmessages …</text>
+<rect x="576" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="582" y="348.1" font-size="10.5" fill="#1d6b36">VPC エンドポイン…</text>
+<line x1="750" y1="279.6" x2="848" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="799" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">SSM Agent</text>
+<text x="799" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">からの外向き HTTPS</text>
+<text x="799" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">443 のみ (受信ポー</text>
+<text x="799" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">ト不要)</text>
+<rect x="852" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="860" y="240.6" width="72" height="17" rx="4" fill="#e6edf7"/>
+<text x="866" y="252.1" font-size="10.5" fill="#1e5aa8">業務システム</text>
+<text x="860" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">EC2 (SSM Agent、プライ</text>
+<text x="860" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ベートサブネット)</text>
+<rect x="852" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="348.1" font-size="10.5" fill="#1d6b36">受信ポート (22 / 3389…</text>
+<rect x="852" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="372.1" font-size="10.5" fill="#1d6b36">ssm-user の管理者権限の見直し</text>
+<rect x="852" y="381.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="396.1" font-size="10.5" fill="#1d6b36">インタラクティブコマンドで操…</text>
+<rect x="852" y="405.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="420.1" font-size="10.5" fill="#1d6b36">SSM Agent の自動更新</text>
+<rect x="852" y="429.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="444.1" font-size="10.5" fill="#8a4b00">セッションログ (S3)</text>
+<rect x="852" y="453.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="468.1" font-size="10.5" fill="#8a4b00">セッションログ (CloudWatc…</text>
+<line x1="1026" y1="279.6" x2="1124" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="1075" y="223.1" font-size="9.5" fill="#52606d" text-anchor="middle">ポートフォワーディ</text>
+<text x="1075" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">ング (例: 3389、33</text>
+<text x="1075" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">06) — ノード上また</text>
+<text x="1075" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">はノード経由のリモ</text>
+<text x="1075" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">ートホスト</text>
+<rect x="1128" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="1136" y="240.6" width="72" height="17" rx="4" fill="#e6edf7"/>
+<text x="1142" y="252.1" font-size="10.5" fill="#1e5aa8">業務システム</text>
+<text x="1136" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">業務システム (ポートフ</text>
+<text x="1136" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ォワーディング先: RDP /</text>
+<text x="1136" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">DB 等)</text>
+<rect x="1128" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1134" y="348.1" font-size="10.5" fill="#1d6b36">ポートフォワーディング・SS…</text>
+<rect x="478" y="80" width="172" height="73.6" rx="8" fill="#fbfbfe" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="486" y="86" width="32" height="17" rx="4" fill="#efeafb"/>
+<text x="492" y="97.5" font-size="10.5" fill="#5b3fa0">認証</text>
+<text x="486" y="120" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">IAM (認証・認可)</text>
+<line x1="564" y1="153.6" x2="662" y2="231.6" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<rect x="674" y="80" width="172" height="73.6" rx="8" fill="#fbfbfe" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="682" y="86" width="42" height="17" rx="4" fill="#efeafb"/>
+<text x="688" y="97.5" font-size="10.5" fill="#5b3fa0">制御面</text>
+<text x="682" y="120" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">Systems Manager</text>
+<text x="682" y="136" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">(Session Manage…</text>
+<line x1="760" y1="153.6" x2="938" y2="231.6" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="24" y="562.1" font-size="10.5" fill="#52606d" text-anchor="start">緑の札 = セキュリティ対策　橙の札 = 取れるログ　破線 = 経路の外 (認証・制御面)　※ = 公式の記述が変わった可能性 (要確認)</text>
+</svg>

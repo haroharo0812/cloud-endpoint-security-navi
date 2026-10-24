@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel rdf:about="https://www.jpcert.or.jp/"><title>JPCERT</title></channel>
+<item rdf:about="https://www.jpcert.or.jp/at/2026/at260001.html"><title>Ivanti Connect Secure の脆弱性に関する注意喚起</title><link>https://www.jpcert.or.jp/at/2026/at260001.html</link><description>VPN 製品</description><dc:date>2026-10-20T10:00+09:00</dc:date></item>
+</rdf:RDF>

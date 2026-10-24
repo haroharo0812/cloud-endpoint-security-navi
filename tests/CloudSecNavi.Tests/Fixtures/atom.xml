@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>a</title>
+<entry><id>tag:example,2026:1</id><title>Azure Bastion now supports session recording</title><link href="https://azure.microsoft.com/updates/1"/><updated>2026-10-21T00:00:00Z</updated><summary>Bastion Premium</summary><category term="Security"/></entry>
+</feed>

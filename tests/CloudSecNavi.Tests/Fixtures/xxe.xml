@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///c:/windows/win.ini">]>
+<rss version="2.0"><channel><item><title>&xxe;</title><link>https://example.com/x</link></item></channel></rss>

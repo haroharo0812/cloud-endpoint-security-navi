@@ -1,0 +1,2971 @@
+{
+  "group": "aws-a",
+  "patterns": [
+    {
+      "id": "aws-site-to-site-vpn",
+      "cloud": "AWS",
+      "name": "AWS Site-to-Site VPN (拠点間 IPsec VPN)",
+      "category": "拠点接続",
+      "summary": "拠点の社内 LAN とVPC を、インターネット上の IPsec トンネルでつなぐ。拠点側のカスタマーゲートウェイ (CGW) 機器と AWS 側の仮想プライベートゲートウェイ (VGW) または Transit Gateway の間に、別々の AZ で終端するトンネルを 2 本張る。端末側に VPN クライアントは不要で、拠点 LAN の端末は CGW を経由して VPC 内の業務システムへ届く。",
+      "useCases": [
+        "本社・支店の社内 LAN 端末から VPC 内の業務システムへ",
+        "Direct Connect の予備経路 (バックアップ) として",
+        "Transit Gateway を使い、1 本の VPN 接続から複数 VPC へ"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "対象外",
+          "client": "不要 (拠点の CGW 経由)",
+          "note": "拠点と VPC をつなぐ方式で、端末単体の接続手段ではない。社内 LAN にいる Windows 端末は onprem として CGW 経由で通る。社外からは Client VPN 等を使う。",
+          "factRef": "f-aws-s2s-01"
+        },
+        {
+          "device": "mac",
+          "support": "対象外",
+          "client": "不要 (拠点の CGW 経由)",
+          "note": "windows と同じ。社内 LAN にいる場合は onprem として扱う。",
+          "factRef": "f-aws-s2s-01"
+        },
+        {
+          "device": "linux",
+          "support": "対象外",
+          "client": "不要 (拠点の CGW 経由)",
+          "note": "windows と同じ。Linux をソフトウェア VPN 機器として CGW にする構成は端末接続ではなく CGW 側の話になる。",
+          "factRef": "f-aws-s2s-02"
+        },
+        {
+          "device": "ios",
+          "support": "対象外",
+          "client": "不要",
+          "note": "社外のモバイル端末を直接つなぐ方式ではない。社内 Wi-Fi 上なら onprem と同じ経路になる。",
+          "factRef": "f-aws-s2s-01"
+        },
+        {
+          "device": "android",
+          "support": "対象外",
+          "client": "不要",
+          "note": "ios と同じ。",
+          "factRef": "f-aws-s2s-01"
+        },
+        {
+          "device": "browser",
+          "support": "対象外",
+          "client": "不要",
+          "note": "ネットワーク層の接続で、ブラウザだけの BYOD 向け入口は持たない。",
+          "factRef": "f-aws-s2s-01"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "不要 (CGW 機器が IPsec を終端)",
+          "note": "拠点 LAN の端末はそのまま VPC の私設 IP へ届く。到達できる範囲はトンネルのトラフィックセレクター (ローカル/リモート CIDR)・ルート・SG で絞る。",
+          "factRef": "f-aws-s2s-28"
+        },
+        {
+          "device": "iot",
+          "support": "条件付き",
+          "client": "不要 (拠点の CGW 経由)",
+          "note": "拠点 LAN 上にある機器なら onprem と同じ経路で届く。機器側の設定は不要だが、到達範囲は SG とルートで機器の宛先だけに絞る。",
+          "factRef": "f-aws-s2s-01"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "拠点の社内 LAN 端末",
+          "zone": "社内拠点",
+          "protocol": "業務アプリの通信 (HTTPS / RDP / SQL など。暗号化は経路外の端末・アプリ側の責任)",
+          "detail": "拠点の端末は既定ゲートウェイ経由で CGW 機器へ送る。端末に VPN ソフトは要らない。",
+          "security": [
+            "送信元 CIDR を絞るトラフィックセレクター"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "gateway",
+          "name": "カスタマーゲートウェイ機器 (CGW)",
+          "zone": "社内拠点",
+          "protocol": "IKEv2 (UDP 500、NAT 越えは UDP 4500) で鍵交換し、ESP (IP 50) で暗号化して送出",
+          "detail": "拠点側の物理機器またはソフトウェア。AWS が配布する機器別設定ファイルで 2 本のトンネルを設定し、BGP (動的) か静的ルートで経路を交換する。固定のグローバル IP が必要。",
+          "security": [
+            "IKEv2 限定と暗号スイートの指定",
+            "PSK の Secrets Manager 保管または証明書認証",
+            "拠点ファイアウォールの IKE/ESP 許可"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "internet",
+          "name": "インターネット (Accelerated VPN なら AWS グローバル網)",
+          "zone": "インターネット",
+          "protocol": "IPsec ESP (IP 50) / NAT-T 時は UDP 4500",
+          "detail": "暗号化されたトンネルがインターネットを通る。Accelerated VPN を有効にすると最寄りの AWS エッジ (Global Accelerator) から AWS 網に入る。",
+          "security": [
+            "IKEv2 限定と暗号スイートの指定"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "VPN トンネル終端 (VGW または Transit Gateway の VPN アタッチメント)",
+          "zone": "AWS",
+          "protocol": "IPsec (トンネル 2 本、それぞれ別 AZ で終端) / BGP (TCP 179、トンネル内側 169.254.x.x)",
+          "detail": "AWS 側のトンネル終端。トンネルごとに IKE バージョン・暗号・整合性・DH・ライフタイム・DPD・起動アクションを指定できる。トンネルアクティビティログと BGP ログを CloudWatch Logs に出せる。",
+          "security": [
+            "IKEv2 限定と暗号スイートの指定",
+            "トンネルアクティビティログ",
+            "冗長トンネルと冗長 CGW"
+          ],
+          "logs": [
+            "Site-to-Site VPN トンネルアクティビティログ",
+            "Site-to-Site VPN トンネル BGP ログ",
+            "Site-to-Site VPN CloudWatch メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "hub",
+          "name": "Transit Gateway (使う場合)",
+          "zone": "AWS",
+          "protocol": "VPC 内部ルーティング",
+          "detail": "VPN アタッチメントと VPC アタッチメントの間をルートテーブルで中継する。1 本の VPN から複数 VPC へ届けられる。VGW 構成ではこの hop は無く、VGW が 1 つの VPC に直接付く。",
+          "security": [
+            "ルートテーブルで到達先を限定"
+          ],
+          "logs": [
+            "Transit Gateway フローログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "VPC 内の業務システム",
+          "zone": "AWS",
+          "protocol": "業務アプリの通信",
+          "detail": "VPC のルートテーブルが拠点 CIDR を VGW (ルート伝播) または TGW へ向け、SG が拠点 CIDR からの必要ポートだけを許可する。",
+          "security": [
+            "SG で拠点 CIDR から必要ポートだけ許可"
+          ],
+          "logs": [
+            "VPC フローログ"
+          ]
+        },
+        {
+          "id": "h7",
+          "kind": "management",
+          "name": "管理 API (VPC コンソール / EC2 API)",
+          "zone": "AWS",
+          "protocol": "HTTPS (TLS 1.2 以上)",
+          "detail": "CGW・VPN 接続・トンネルオプションの作成や変更は EC2 API で行われ、CloudTrail に管理イベントとして残る。",
+          "security": [
+            "設定変更の CloudTrail 監査"
+          ],
+          "logs": [
+            "CloudTrail (EC2 API 管理イベント)"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "暗号化",
+          "title": "IKEv2 限定と暗号スイートの指定",
+          "detail": "トンネルオプションの IKEVersions を ikev2 のみにし、Phase1/Phase2 の暗号を AES256 系 (例: AES256-GCM-16)、整合性を SHA2 系 (例: SHA2-384)、DH グループを強いもの (例: 19 / 20 / 21) に限定する。指定できる値は API リファレンスの一覧のとおりで、未指定時に受け入れられる値の一覧は公式ページで確認できなかったため、許可する値を明示する。",
+          "level": "必須",
+          "setting": "create-vpn-connection / modify-vpn-tunnel-options の TunnelOptions (IKEVersions, Phase1/2EncryptionAlgorithms, Phase1/2IntegrityAlgorithms, Phase1/2DHGroupNumbers)",
+          "threat": "弱い暗号へのダウングレードによる盗聴",
+          "factRef": "f-aws-s2s-04"
+        },
+        {
+          "id": "c2",
+          "layer": "運用・鍵管理",
+          "title": "PSK の Secrets Manager 保管または証明書認証",
+          "detail": "事前共有鍵 (PSK) の保管先を Secrets Manager にする (Pre-shared key storage = Secrets Manager)。PSK を使いたくない場合は AWS Private CA の下位 CA が発行したプライベート証明書を CGW に設定する。PSK は 8〜64 文字の英数字・ピリオド・アンダースコアで 0 始まり不可。",
+          "level": "推奨",
+          "setting": "--pre-shared-key-storage SecretsManager / create-customer-gateway --certificate-arn",
+          "threat": "PSK の漏えい・使い回しによるなりすましトンネル",
+          "factRef": "f-aws-s2s-08"
+        },
+        {
+          "id": "c3",
+          "layer": "ネットワーク",
+          "title": "送信元 CIDR を絞るトラフィックセレクター",
+          "detail": "VPN 接続の Local IPv4 network CIDR (拠点側) と Remote IPv4 network CIDR (AWS 側) は既定で 0.0.0.0/0。トンネルを通してよい範囲だけに絞る。",
+          "level": "推奨",
+          "setting": "VPN 接続の LocalIpv4NetworkCidr / RemoteIpv4NetworkCidr",
+          "threat": "想定外の拠点セグメントから VPC 全体へ到達される",
+          "factRef": "f-aws-s2s-11"
+        },
+        {
+          "id": "c4",
+          "layer": "アクセス制御",
+          "title": "SG で拠点 CIDR から必要ポートだけ許可",
+          "detail": "業務システムの SG のインバウンドに、拠点 CIDR から業務で使うポートだけを追加する。手順書の例 (SSH・RDP・ICMP の許可) をそのまま全面許可にしない。",
+          "level": "必須",
+          "setting": "EC2 セキュリティグループのインバウンドルール",
+          "threat": "拠点の侵害端末から VPC 内サーバーへの横展開",
+          "factRef": "f-aws-s2s-20"
+        },
+        {
+          "id": "c5",
+          "layer": "アクセス制御",
+          "title": "ルートテーブルで到達先を限定",
+          "detail": "VGW ではルート伝播を有効にしたサブネットのルートテーブルだけが拠点へ戻れる。TGW では VPN アタッチメントに関連付けたルートテーブルで届けてよい VPC だけを伝播・登録する。",
+          "level": "推奨",
+          "setting": "VPC ルートテーブルのルート伝播 / Transit Gateway ルートテーブル",
+          "threat": "不要な VPC・サブネットへの到達",
+          "factRef": "f-aws-s2s-21"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "拠点ファイアウォールの IKE/ESP 許可",
+          "detail": "CGW と AWS のトンネル外側 IP 2 つの間で、UDP 500 (IKE)、IP 50 (ESP)、NAT-T 使用時は UDP 4500 だけを許可する。CGW の外側 IP は固定にする。",
+          "level": "必須",
+          "setting": "拠点側ファイアウォールの入出力ルール",
+          "threat": "トンネル外の通信による CGW への攻撃",
+          "factRef": "f-aws-s2s-19"
+        },
+        {
+          "id": "c7",
+          "layer": "ネットワーク",
+          "title": "冗長トンネルと冗長 CGW",
+          "detail": "1 接続あたり 2 本のトンネルを両方設定する。CGW 機器の故障に備え、2 台目の CGW と 2 本目の VPN 接続を用意し、BGP で切り替える。",
+          "level": "推奨",
+          "setting": "トンネル 1/2 の両方を CGW に設定、2 台目の CGW リソース",
+          "threat": "単一機器・単一トンネルの障害による業務停止",
+          "factRef": "f-aws-s2s-03"
+        },
+        {
+          "id": "c8",
+          "layer": "監視・ログ",
+          "title": "トンネルアクティビティログ",
+          "detail": "トンネルごとに Tunnel activity log と Tunnel BGP log を有効にし、CloudWatch Logs のロググループ (名前は /aws/vendedlogs/ で始める) へ json 形式で出す。既存トンネルで有効にすると数分間そのトンネルが途切れるため、1 本ずつ行う。",
+          "level": "推奨",
+          "setting": "TunnelOptions.LogOptions.CloudWatchLogOptions (LogEnabled, LogGroupArn, LogOutputFormat, BgpLogEnabled, BgpLogGroupArn)",
+          "threat": "PSK 不一致・提案不一致・BGP 断の原因が追えない",
+          "factRef": "f-aws-s2s-14"
+        },
+        {
+          "id": "c9",
+          "layer": "監視・ログ",
+          "title": "TunnelState のアラーム",
+          "detail": "CloudWatch の AWS/VPN 名前空間の TunnelState (BGP 構成では 1=ESTABLISHED) にアラームを設定し、トンネル断を SNS で通知する。",
+          "level": "推奨",
+          "setting": "CloudWatch アラーム (AWS/VPN TunnelState、ディメンション VpnId / TunnelIpAddress)",
+          "threat": "片側トンネル断に気付かず冗長性を失う",
+          "factRef": "f-aws-s2s-17"
+        },
+        {
+          "id": "c10",
+          "layer": "監視・ログ",
+          "title": "設定変更の CloudTrail 監査",
+          "detail": "CGW・VPN 接続・トンネルオプションの変更は EC2 API の管理イベントとして CloudTrail に残る。90 日を超えて保管するため証跡 (trail) を作り S3 へ配信する。",
+          "level": "必須",
+          "setting": "CloudTrail 証跡 (マルチリージョン)",
+          "threat": "暗号設定の無断変更・VPN の無断追加",
+          "factRef": "f-aws-s2s-25"
+        },
+        {
+          "id": "c11",
+          "layer": "暗号化",
+          "title": "使用中の暗号パラメーターの確認",
+          "detail": "GetActiveVpnTunnelStatus (CLI: get-active-vpn-tunnel-status) で、稼働中トンネルが実際に使っている暗号・整合性・DH グループを確かめ、指定どおりかを定期点検する。",
+          "level": "推奨",
+          "setting": "aws ec2 get-active-vpn-tunnel-status",
+          "threat": "設定と実際の交渉結果のずれ",
+          "factRef": "f-aws-s2s-09"
+        },
+        {
+          "id": "c12",
+          "layer": "ネットワーク",
+          "title": "MTU/MSS の調整",
+          "detail": "トンネル内の MTU は最大 1446 バイト・MSS 1406 バイト。暗号方式に合わせて CGW の MSS クランプを設定し、暗号化前に断片化させる。",
+          "level": "任意",
+          "setting": "CGW 機器の MTU / TCP MSS 設定",
+          "threat": "断片化による通信不安定 (可用性)",
+          "factRef": "f-aws-s2s-27"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "Site-to-Site VPN トンネルアクティビティログ",
+          "service": "CloudWatch Logs",
+          "hop": "h4",
+          "records": "VpnLogCreationTimestamp、TunnelDPDEnabled、TunnelCGWNATTDetectionStatus、TunnelIKEPhase1State、TunnelIKEPhase2State、VpnLogDetail (IPsec・IKE・DPD の詳細メッセージ。PSK 不一致、No Proposal Match、AUTHENTICATION_FAILED など)。ログストリーム名は VPN 接続 ID とトンネル外側 IP。",
+          "answers": [
+            "トンネルがいつ確立・切断したか",
+            "PSK 不一致や暗号提案不一致が起きたか",
+            "DPD タイムアウトが起きたか"
+          ],
+          "enable": "VPN 接続のトンネルオプションで Tunnel activity log を Enable にし、ロググループと出力形式 (json / text) を選ぶ。CLI は TunnelOptions.LogOptions。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う。CloudWatch Logs の既定は無期限で、ロググループごとに変更できる。",
+          "factRef": "f-aws-s2s-13"
+        },
+        {
+          "id": "l2",
+          "name": "Site-to-Site VPN トンネル BGP ログ",
+          "service": "CloudWatch Logs",
+          "hop": "h4",
+          "records": "resource_id、event_timestamp、type (BGPStatus / RouteStatus)、status (UP/DOWN、ADVERTISED/UPDATED/WITHDRAWN)、message (経路の prefix、asPath、nextHopIp、拒否理由など)。",
+          "answers": [
+            "BGP セッションがいつ落ちたか",
+            "どの経路が広告・取り消されたか",
+            "受信経路数の上限超過が起きたか"
+          ],
+          "enable": "トンネルオプションで Tunnel BGP log を Enable にし、ロググループを選ぶ。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う (既定は無期限)。",
+          "factRef": "f-aws-s2s-13"
+        },
+        {
+          "id": "l3",
+          "name": "Site-to-Site VPN CloudWatch メトリクス",
+          "service": "CloudWatch メトリクス (AWS/VPN)",
+          "hop": "h4",
+          "records": "TunnelState、TunnelDataIn (復号後のバイト数)、TunnelDataOut (暗号化前のバイト数)。ディメンションは VpnId と TunnelIpAddress。",
+          "answers": [
+            "トンネルが上がっているか",
+            "トンネルごとの通信量"
+          ],
+          "enable": "設定不要。VPN のメトリクスは自動で CloudWatch に送られる。",
+          "defaultOn": true,
+          "retention": "15 か月記録される。",
+          "factRef": "f-aws-s2s-16"
+        },
+        {
+          "id": "l4",
+          "name": "Transit Gateway フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h5",
+          "records": "TGW を通る IP 通信の記録。tgw-id、tgw-attachment-id、送信元/宛先 VPC・アカウント、送信元/宛先アドレス・ポート、packets-lost-no-route / blackhole などの破棄理由。",
+          "answers": [
+            "拠点からどの VPC へ通ったか",
+            "ルート無しで捨てられた通信があるか"
+          ],
+          "enable": "VPC コンソールの Transit Gateway で Flow logs を作成、または create-flow-logs --resource-type TransitGateway。TGW の所有者だけが作成できる。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-s2s-23"
+        },
+        {
+          "id": "l5",
+          "name": "VPC フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h6",
+          "records": "ENI ごとの 5 タプル (送信元/宛先アドレス・ポート・プロトコル)、パケット数・バイト数、ACCEPT / REJECT。既定の集約間隔は最大 10 分。",
+          "answers": [
+            "拠点のどの端末が業務サーバーへ接続したか",
+            "SG で拒否された通信"
+          ],
+          "enable": "VPC・サブネット・ENI 単位で create-flow-logs を作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-s2s-24"
+        },
+        {
+          "id": "l6",
+          "name": "CloudTrail (EC2 API 管理イベント)",
+          "service": "AWS CloudTrail",
+          "hop": "h7",
+          "records": "CreateVpnConnection、ModifyVpnTunnelOptions、CreateCustomerGateway などの API 呼び出し。誰が (userIdentity)、いつ、どこから (sourceIPAddress)、何を変えたか。",
+          "answers": [
+            "誰がトンネルの暗号設定を変えたか",
+            "誰が VPN 接続を追加・削除したか"
+          ],
+          "enable": "イベント履歴は既定で有効。90 日を超える保管には証跡 (trail) を作成する。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡は配信先 S3 の保持設定に従う。",
+          "factRef": "f-aws-s2s-25"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "拠点側の前提をそろえる",
+          "detail": "CGW 機器のベンダー・機種・ソフトウェア版、固定のグローバル IP、BGP の ASN (動的ルーティングの場合)、拠点 CIDR を確かめる。拠点ファイアウォールで AWS のトンネル外側 IP との UDP 500 / UDP 4500 / ESP を通せるようにする。",
+          "console": "(拠点側の作業)",
+          "cli": "",
+          "security": "CGW の外側 IP は固定にし、トンネル以外の着信を閉じる。",
+          "factRef": "f-aws-s2s-19"
+        },
+        {
+          "no": 2,
+          "title": "カスタマーゲートウェイを作成",
+          "detail": "CGW の外側 IP と BGP ASN を登録する。証明書認証にする場合は AWS Private CA の下位 CA で発行した証明書の ARN を指定する。",
+          "console": "VPC コンソール > カスタマーゲートウェイ > カスタマーゲートウェイを作成",
+          "cli": "aws ec2 create-customer-gateway --type ipsec.1 --ip-address 203.0.113.10 --bgp-asn 65000",
+          "security": "証明書認証なら --certificate-arn に ACM のプライベート証明書を指定する。",
+          "factRef": "f-aws-s2s-07"
+        },
+        {
+          "no": 3,
+          "title": "ターゲットゲートウェイを用意",
+          "detail": "VPC 1 つなら VGW を作って VPC にアタッチする。複数 VPC や Accelerated VPN を使うなら Transit Gateway を使う。",
+          "console": "VPC コンソール > 仮想プライベートゲートウェイ > 作成 > VPC へアタッチ (または Transit Gateway を作成)",
+          "cli": "aws ec2 create-vpn-gateway --type ipsec.1 --amazon-side-asn 64512 ; aws ec2 attach-vpn-gateway --vpn-gateway-id vgw-0123456789abcdef0 --vpc-id vpc-0123456789abcdef0",
+          "security": "VGW は 1 つの VPC にしか付かない。複数 VPC を同じ拠点に見せる場合は TGW のルートテーブルで到達先を分ける。",
+          "factRef": "f-aws-s2s-26"
+        },
+        {
+          "no": 4,
+          "title": "ログ出力先のロググループを作成",
+          "detail": "トンネルログ用のロググループを /aws/vendedlogs/ で始まる名前で作り、保持期間を決める。",
+          "console": "CloudWatch > ロググループ > ロググループを作成",
+          "cli": "aws logs create-log-group --log-group-name /aws/vendedlogs/s2svpn/tunnel ; aws logs put-retention-policy --log-group-name /aws/vendedlogs/s2svpn/tunnel --retention-in-days 365",
+          "security": "保持期間は社内の監査要件に合わせる。既定は無期限。",
+          "factRef": "f-aws-s2s-30"
+        },
+        {
+          "no": 5,
+          "title": "VPN 接続をトンネルオプション付きで作成",
+          "detail": "vpn-options.json に TunnelOptions を 2 本分書く: IKEVersions=[ikev2]、Phase1/Phase2EncryptionAlgorithms=[AES256-GCM-16]、Phase1/Phase2IntegrityAlgorithms=[SHA2-384]、Phase1/Phase2DHGroupNumbers=[20]、LogOptions.CloudWatchLogOptions (LogEnabled=true、LogGroupArn、LogOutputFormat=json、BgpLogEnabled=true)。LocalIpv4NetworkCidr / RemoteIpv4NetworkCidr も必要範囲に絞る。PSK は Secrets Manager に保管する。",
+          "console": "VPC コンソール > Site-to-Site VPN 接続 > VPN 接続を作成 (Pre-shared key storage = Secrets Manager、Edit tunnel options)",
+          "cli": "aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id cgw-0123456789abcdef0 --transit-gateway-id tgw-0123456789abcdef0 --pre-shared-key-storage SecretsManager --options file://vpn-options.json",
+          "security": "既定値に頼らず、拠点機器が対応する最も強い組み合わせだけを明示的に許可する (公式の推奨設定生成機能も IKEv1 などの旧方式を除外する)。",
+          "factRef": "f-aws-s2s-12"
+        },
+        {
+          "no": 6,
+          "title": "機器別の設定ファイルを取得して CGW を設定",
+          "detail": "機器の種類を選んで設定例を取得し、2 本のトンネル・BGP を CGW に設定する。",
+          "console": "Site-to-Site VPN 接続 > 設定をダウンロード",
+          "cli": "aws ec2 get-vpn-connection-device-types ; aws ec2 get-vpn-connection-device-sample-configuration --vpn-connection-id vpn-0123456789abcdef0 --vpn-connection-device-type-id <機器タイプID> --internet-key-exchange-version ikev2",
+          "security": "設定ファイルには PSK 等が含まれうるため、受け渡し・保管を限定する。IKE unique IDs は無効にする (推奨)。",
+          "factRef": "f-aws-s2s-06"
+        },
+        {
+          "no": 7,
+          "title": "ルーティングを設定",
+          "detail": "VGW ではサブネットのルートテーブルでルート伝播を有効にする。TGW では VPC のルートテーブルに拠点 CIDR → TGW を追加し、TGW ルートテーブルで VPN アタッチメントの経路を伝播する。",
+          "console": "VPC コンソール > ルートテーブル > ルート伝播を編集 (または ルートを編集)",
+          "cli": "aws ec2 enable-vgw-route-propagation --route-table-id rtb-0123456789abcdef0 --gateway-id vgw-0123456789abcdef0 ; aws ec2 create-route --route-table-id rtb-0123456789abcdef0 --destination-cidr-block 192.168.0.0/16 --transit-gateway-id tgw-0123456789abcdef0",
+          "security": "伝播させるルートテーブルを業務サブネットに限る。",
+          "factRef": "f-aws-s2s-21"
+        },
+        {
+          "no": 8,
+          "title": "業務システムの SG を設定",
+          "detail": "拠点 CIDR から業務で使うポートだけをインバウンドで許可する。",
+          "console": "VPC コンソール > セキュリティグループ > インバウンドルールを編集",
+          "cli": "aws ec2 authorize-security-group-ingress --group-id sg-0123456789abcdef0 --protocol tcp --port 443 --cidr 192.168.10.0/24",
+          "security": "0.0.0.0/0 や拠点全体の全ポート許可にしない。",
+          "factRef": "f-aws-s2s-20"
+        },
+        {
+          "no": 9,
+          "title": "フローログを有効化",
+          "detail": "TGW と業務 VPC にフローログを作成する。",
+          "console": "VPC コンソール > Transit Gateway / VPC > フローログを作成",
+          "cli": "aws ec2 create-flow-logs --resource-type TransitGateway --resource-ids tgw-0123456789abcdef0 --log-destination-type s3 --log-destination arn:aws:s3:::example-flowlogs-bucket ; aws ec2 create-flow-logs --resource-type VPC --resource-ids vpc-0123456789abcdef0 --traffic-type ALL --log-destination-type s3 --log-destination arn:aws:s3:::example-flowlogs-bucket",
+          "security": "ログ用バケットは改ざん・削除を防ぐ権限設計にする。",
+          "factRef": "f-aws-s2s-23"
+        },
+        {
+          "no": 10,
+          "title": "トンネル状態と暗号パラメーターを確認・監視",
+          "detail": "両トンネルが UP か、交渉された暗号が指定どおりかを確認し、TunnelState にアラームを設定する。",
+          "console": "Site-to-Site VPN 接続 > トンネルの詳細 / CloudWatch > アラーム",
+          "cli": "aws ec2 get-active-vpn-tunnel-status --vpn-connection-id vpn-0123456789abcdef0 --vpn-tunnel-outside-ip-address 198.51.100.1 ; aws cloudwatch put-metric-alarm --alarm-name s2s-tunnel-down --namespace AWS/VPN --metric-name TunnelState --dimensions Name=VpnId,Value=vpn-0123456789abcdef0 --statistic Minimum --period 300 --evaluation-periods 1 --threshold 1 --comparison-operator LessThanThreshold --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:ops-alert",
+          "security": "片側トンネルの断も検知できるよう Minimum で監視する。",
+          "factRef": "f-aws-s2s-09"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "トンネル通信の盗聴・改ざん",
+          "impact": "拠点と VPC 間の業務データが漏えい・改ざんされる",
+          "mitigations": [
+            "c1",
+            "c11"
+          ]
+        },
+        {
+          "threat": "PSK の漏えいによる不正トンネル確立",
+          "impact": "第三者の機器が拠点になりすまし、VPC へ私設経路で入る",
+          "mitigations": [
+            "c2",
+            "c6",
+            "c10"
+          ]
+        },
+        {
+          "threat": "拠点の侵害端末からの横展開",
+          "impact": "VPC 内の業務サーバー全体へ攻撃が広がる",
+          "mitigations": [
+            "c3",
+            "c4",
+            "c5"
+          ]
+        },
+        {
+          "threat": "トンネル断・CGW 故障",
+          "impact": "拠点から業務システムが使えなくなる",
+          "mitigations": [
+            "c7",
+            "c9",
+            "c12"
+          ]
+        },
+        {
+          "threat": "設定の無断変更 (暗号を弱める、経路を広げる)",
+          "impact": "気付かないうちに安全性が下がる",
+          "mitigations": [
+            "c10",
+            "c11"
+          ]
+        },
+        {
+          "threat": "障害・攻撃の原因が追えない",
+          "impact": "インシデント対応が遅れる",
+          "mitigations": [
+            "c8",
+            "c10"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "標準トンネルの帯域は 1 本あたり最大 1.25 Gbps (既定)。Large Bandwidth Tunnel は最大 5 Gbps だが TGW / Cloud WAN 接続のみで VGW 不可・Accelerated VPN 不可。",
+          "factRef": "f-aws-s2s-15"
+        },
+        {
+          "text": "Accelerated VPN は TGW 接続の VPN のみ。既存接続で後から有効/無効を切り替えられず、作り直しになる。",
+          "factRef": "f-aws-s2s-18"
+        },
+        {
+          "text": "トンネル内の MTU は 1446 バイト・MSS 1406 バイトが上限。Path MTU Discovery 非対応。",
+          "factRef": "f-aws-s2s-27"
+        },
+        {
+          "text": "VPN 接続が UP のまま通信だけ途切れた場合、伝播済みのルートは自動では消えない。静的ルートへの切り替えを想定するなら伝播の無効化が要る。",
+          "factRef": "f-aws-s2s-22"
+        },
+        {
+          "text": "AWS 側からの IKE 開始 (Startup action = start) は IKEv2 のみ対応。",
+          "factRef": "f-aws-s2s-10"
+        },
+        {
+          "text": "VGW は同時に 1 つの VPC にしか付けられない。複数 VPC へは TGW を使う。",
+          "factRef": "f-aws-s2s-26"
+        },
+        {
+          "text": "PSK を Secrets Manager に保管する機能、稼働トンネルの暗号パラメーター確認 API、推奨セキュリティ設定の生成 (IKEv1 などの旧方式を除外) は Security Rebase 機能として提供されている。保管先の既定は Standard (Site-to-Site VPN サービス内)。",
+          "factRef": "f-aws-s2s-12"
+        },
+        {
+          "text": "既存トンネルでトンネルログを有効にすると、そのトンネルの通信が数分途切れることがある。2 本のトンネルを 1 本ずつ変更する。",
+          "factRef": "f-aws-s2s-29"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-s2s-01",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html",
+          "anchor": "Each VPN connection includes two VPN tunnels which you can simultaneously use for high availability.",
+          "ja": "VPN 接続ごとに 2 本のトンネルがあり、高可用性のため同時に使える。"
+        },
+        {
+          "id": "f-aws-s2s-02",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html",
+          "anchor": "Additional encryption options; including AES 256-bit encryption, SHA-2 hashing, and additional Diffie-Hellman groups",
+          "ja": "AES 256 ビット暗号・SHA-2・追加の DH グループなどの暗号オプションに対応する。"
+        },
+        {
+          "id": "f-aws-s2s-03",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html",
+          "anchor": "Each tunnel terminates in a different Availability Zone to provide increased availability.",
+          "ja": "各トンネルは別々の AZ で終端し、可用性を高める。"
+        },
+        {
+          "id": "f-aws-s2s-04",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html",
+          "anchor": "One or more encryption algorithms that are permitted for the VPN tunnel for phase 1 IKE negotiations.",
+          "ja": "トンネルごとに IKE フェーズ 1 で許可する暗号アルゴリズムを指定できる (AES128 / AES256 / AES128-GCM-16 / AES256-GCM-16)。"
+        },
+        {
+          "id": "f-aws-s2s-05",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html",
+          "anchor": "We strongly recommend using IKEv2 for your Site-to-Site VPN connection.",
+          "ja": "Site-to-Site VPN では IKEv2 の利用を強く推奨する。"
+        },
+        {
+          "id": "f-aws-s2s-06",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html",
+          "anchor": "The IKE versions that are permitted for the VPN tunnel.",
+          "ja": "トンネルで許可する IKE バージョン (ikev1 / ikev2) を指定できる。"
+        },
+        {
+          "id": "f-aws-s2s-07",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-tunnel-authentication-options.html",
+          "anchor": "If you do not want to use pre-shared keys, you can use a private certificate from AWS Private Certificate Authority to authenticate your VPN.",
+          "ja": "PSK を使わない場合は AWS Private CA のプライベート証明書でトンネルを認証できる。"
+        },
+        {
+          "id": "f-aws-s2s-08",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/enhanced-security.html",
+          "anchor": "the ability to store pre-shared keys (PSKs) in AWS Secrets Manager rather than directly in the Site-to-Site VPN service",
+          "ja": "PSK を Site-to-Site VPN サービス内ではなく Secrets Manager に保管できる。"
+        },
+        {
+          "id": "f-aws-s2s-09",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/enhanced-security.html",
+          "anchor": "The feature also includes a GetActiveVpnTunnelStatus API that provides real-time visibility into the security parameters being used in active VPN tunnels",
+          "ja": "GetActiveVpnTunnelStatus API で稼働中トンネルが使っている暗号パラメーターをリアルタイムに確認できる。"
+        },
+        {
+          "id": "f-aws-s2s-10",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html",
+          "anchor": "IKE initiation (startup action) from the AWS side of the VPN connection is supported for IKEv2 only.",
+          "ja": "AWS 側からの IKE 開始 (startup action) は IKEv2 のみ対応する。"
+        },
+        {
+          "id": "f-aws-s2s-11",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/create-vpn-connection.html",
+          "anchor": "The default value for both fields is 0.0.0.0/0.",
+          "ja": "ローカル / リモートのネットワーク CIDR は既定で 0.0.0.0/0。"
+        },
+        {
+          "id": "f-aws-s2s-12",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/create-vpn-connection.html",
+          "anchor": "For Pre-shared key storage choose either Standard or Secrets Manager.",
+          "ja": "PSK の保管先は Standard と Secrets Manager から選ぶ (既定は Standard)。"
+        },
+        {
+          "id": "f-aws-s2s-13",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-logs.html",
+          "anchor": "Site-to-Site VPN connection logs that provide details on IP Security (IPsec) tunnel establishment, Internet Key Exchange (IKE) negotiations, dead peer detection (DPD) protocol messages",
+          "ja": "Site-to-Site VPN のログは IPsec トンネル確立・IKE 交渉・DPD メッセージ (と BGP 状態) の詳細を提供する。"
+        },
+        {
+          "id": "f-aws-s2s-14",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-logs.html",
+          "anchor": "To avoid reaching the CloudWatch Logs resource policy size limit, prefix your log group names with /aws/vendedlogs/.",
+          "ja": "リソースポリシーの上限を避けるため、ロググループ名を /aws/vendedlogs/ で始める。"
+        },
+        {
+          "id": "f-aws-s2s-15",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html",
+          "anchor": "Available only for VPN connections attached to a transit gateway or to Cloud WAN. Not supported for Virtual Private Gateway attachments.",
+          "ja": "Large Bandwidth Tunnel は TGW / Cloud WAN 接続のみで、VGW では使えない。"
+        },
+        {
+          "id": "f-aws-s2s-16",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html",
+          "anchor": "These statistics are recorded for a period of 15 months, so that you can access historical information",
+          "ja": "VPN のメトリクスは 15 か月記録される。"
+        },
+        {
+          "id": "f-aws-s2s-17",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html",
+          "anchor": "For BGP VPNs, 1 indicates ESTABLISHED and 0 is used for all other states.",
+          "ja": "TunnelState は BGP 構成で 1=ESTABLISHED、それ以外は 0。"
+        },
+        {
+          "id": "f-aws-s2s-18",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/accelerated-vpn.html",
+          "anchor": "Acceleration is only supported for Site-to-Site VPN connections that are attached to a transit gateway.",
+          "ja": "Accelerated VPN は TGW に接続した VPN のみ対応する。"
+        },
+        {
+          "id": "f-aws-s2s-19",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/FirewallRules.html",
+          "anchor": "Rules I3, I4, O3, and O4 enable the transmission of IPsec packets that contain the encrypted network traffic.",
+          "ja": "ESP (IP 50) のルールが暗号化された通信を通す (UDP 500 は IKE 用、NAT-T 使用時は UDP 4500 も要る)。"
+        },
+        {
+          "id": "f-aws-s2s-20",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/SetUpVPNConnections.html",
+          "anchor": "To allow access to instances in your VPC from your network, you must update your security group rules",
+          "ja": "拠点から VPC 内のインスタンスへ届かせるには SG のルールを更新する必要がある。"
+        },
+        {
+          "id": "f-aws-s2s-21",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/SetUpVPNConnections.html",
+          "anchor": "You can enable route propagation for your route table to automatically propagate Site-to-Site VPN routes.",
+          "ja": "ルートテーブルでルート伝播を有効にすると VPN の経路が自動で入る。"
+        },
+        {
+          "id": "f-aws-s2s-22",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/SetUpVPNConnections.html",
+          "anchor": "If your connection is interrupted but the VPN connection remains UP, any propagated routes that are in your route table are not automatically removed.",
+          "ja": "通信が途切れても VPN 接続が UP のままなら、伝播済みルートは自動で消えない。"
+        },
+        {
+          "id": "f-aws-s2s-23",
+          "url": "https://docs.aws.amazon.com/vpc/latest/tgw/tgw-flow-logs.html",
+          "anchor": "Transit Gateway Flow Logs is a feature of AWS Transit Gateway that enables you to capture information about the IP traffic going to and from your transit gateways.",
+          "ja": "TGW フローログで TGW を出入りする IP 通信の情報を記録できる。"
+        },
+        {
+          "id": "f-aws-s2s-24",
+          "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "anchor": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC.",
+          "ja": "VPC フローログで VPC 内 ENI を出入りする IP 通信の情報を記録できる。"
+        },
+        {
+          "id": "f-aws-s2s-25",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/monitor-with-cloudtrail.html",
+          "anchor": "All Amazon EC2 API actions are logged as management events.",
+          "ja": "EC2 API (Site-to-Site VPN の操作を含む) はすべて CloudTrail の管理イベントとして記録される。"
+        },
+        {
+          "id": "f-aws-s2s-26",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html",
+          "anchor": "You can attach one virtual private gateway to a VPC at a time.",
+          "ja": "VPC に同時に付けられる VGW は 1 つ。"
+        },
+        {
+          "id": "f-aws-s2s-27",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html",
+          "anchor": "Site-to-Site VPN supports a maximum transmission unit (MTU) of 1446 bytes and a corresponding maximum segment size (MSS) of 1406 bytes.",
+          "ja": "Site-to-Site VPN の MTU 上限は 1446 バイト、MSS は 1406 バイト。"
+        },
+        {
+          "id": "f-aws-s2s-28",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/data-protection.html",
+          "anchor": "Traffic in each tunnel can be encrypted with AES128 or AES256 and use Diffie-Hellman groups for key exchange, providing Perfect Forward Secrecy.",
+          "ja": "トンネルの通信は AES128 / AES256 で暗号化され、DH 鍵交換により PFS が得られる。"
+        },
+        {
+          "id": "f-aws-s2s-29",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/enable-logs.html",
+          "anchor": "When you enable Site-to-Site VPN logs for an existing VPN connection tunnel, your connectivity over that tunnel can be interrupted for several minutes.",
+          "ja": "既存トンネルでログを有効にすると、そのトンネルの通信が数分途切れることがある。"
+        },
+        {
+          "id": "f-aws-s2s-30",
+          "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html",
+          "anchor": "By default, log data is stored in CloudWatch Logs indefinitely.",
+          "ja": "CloudWatch Logs のログは既定で無期限に保存される。"
+        }
+      ]
+    },
+    {
+      "id": "aws-direct-connect",
+      "cloud": "AWS",
+      "name": "AWS Direct Connect (専用線接続)",
+      "category": "専用線接続",
+      "summary": "拠点のルーターと Direct Connect ロケーションの AWS ルーターを光ファイバーの専用接続 (またはパートナー経由のホスト型接続) でつなぎ、仮想インターフェイス (VIF) と BGP で VPC へ経路を通す。インターネットを経由しないが、既定では暗号化されないため、MACsec (L2) や Direct Connect 上の Private IP VPN (IPsec) で暗号化を足す。",
+      "useCases": [
+        "本社・データセンターの社内 LAN から VPC の基幹システムへ安定した帯域で",
+        "Direct Connect ゲートウェイ経由で複数リージョン・複数アカウントの VPC へ",
+        "規制要件で暗号化が必要な通信を Private IP VPN で専用線上に通す"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "対象外",
+          "client": "不要 (拠点ルーター経由)",
+          "note": "拠点ネットワークと AWS をつなぐ方式で、端末単体の接続手段ではない。社内 LAN 上の端末は onprem として通る。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "mac",
+          "support": "対象外",
+          "client": "不要",
+          "note": "windows と同じ。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "linux",
+          "support": "対象外",
+          "client": "不要",
+          "note": "windows と同じ。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "ios",
+          "support": "対象外",
+          "client": "不要",
+          "note": "社外のモバイル端末を直接つなぐ方式ではない。社内 Wi-Fi 上なら onprem と同じ経路。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "android",
+          "support": "対象外",
+          "client": "不要",
+          "note": "ios と同じ。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "browser",
+          "support": "対象外",
+          "client": "不要",
+          "note": "ネットワーク層の接続で、ブラウザだけの入口は持たない。",
+          "factRef": "f-aws-dx-01"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "不要 (拠点ルーターが BGP と VLAN を終端)",
+          "note": "拠点 LAN の端末は拠点ルーター → 専用線 → VIF → DX ゲートウェイ → TGW/VGW → VPC と届く。既定では暗号化されないため、機密通信は MACsec か Private IP VPN を併用する。",
+          "factRef": "f-aws-dx-04"
+        },
+        {
+          "device": "iot",
+          "support": "条件付き",
+          "client": "不要 (拠点ルーター経由)",
+          "note": "拠点 LAN にある機器なら onprem と同じ経路で届く。到達範囲は許可プレフィックス・ルート・SG で絞る。",
+          "factRef": "f-aws-dx-01"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "拠点の社内 LAN 端末",
+          "zone": "社内拠点",
+          "protocol": "業務アプリの通信",
+          "detail": "拠点の端末は社内ルーティングで DX 用の拠点ルーターへ送る。",
+          "security": [],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "gateway",
+          "name": "拠点ルーター (カスタマールーター)",
+          "zone": "社内拠点",
+          "protocol": "802.1Q VLAN + eBGP (MD5 認証)。MACsec 対応機器なら L2 で暗号化",
+          "detail": "VIF ごとに VLAN と BGP セッションを張る。BGP MD5 認証は必須で、AWS 側は既定で有効 (変更不可)。Private IP VPN を使う場合はこのルーター (または背後の VPN 機器) が IPsec も終端する。",
+          "security": [
+            "BGP MD5 認証",
+            "MACsec (must_encrypt)",
+            "Private IP VPN (IPsec over DX)"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "access",
+          "name": "通信事業者回線・クロスコネクト",
+          "zone": "通信事業者網",
+          "protocol": "単一モード光ファイバー (1G/10G/100G/400G) 上の Ethernet / 802.1Q",
+          "detail": "拠点から DX ロケーションまでの回線は通信事業者・DX パートナーが用意する。既定ではこの区間の通信は暗号化されない。",
+          "security": [
+            "MACsec (must_encrypt)",
+            "Private IP VPN (IPsec over DX)"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "Direct Connect 接続 (専用 / ホスト型) と仮想インターフェイス",
+          "zone": "AWS",
+          "protocol": "VLAN ごとの VIF (プライベート VIF / トランジット VIF) と BGP",
+          "detail": "DX ロケーションの AWS ルーター。専用接続は 1/10/100/400 Gbps、ホスト型はパートナーが作成し利用者が承諾する。VPC への到達はプライベート VIF (VGW 向け) かトランジット VIF (TGW 向け) を使う。",
+          "security": [
+            "冗長接続 (Resiliency Toolkit)",
+            "受信プレフィックス数の割り当て"
+          ],
+          "logs": [
+            "Direct Connect CloudWatch メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "gateway",
+          "name": "Direct Connect ゲートウェイ",
+          "zone": "AWS",
+          "protocol": "BGP 経路の分配 (データは通さない)",
+          "detail": "グローバルなリソースで、VGW または TGW と関連付ける。関連付けの許可プレフィックスで拠点へ広告する経路を決める。",
+          "security": [
+            "許可プレフィックスで広告経路を限定",
+            "VPC 間通信の抑止"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h6",
+          "kind": "hub",
+          "name": "Transit Gateway または仮想プライベートゲートウェイ",
+          "zone": "AWS",
+          "protocol": "VPC 内部ルーティング (Private IP VPN 時は TGW で IPsec を終端)",
+          "detail": "TGW は DX ゲートウェイアタッチメントから各 VPC へ中継する。Private IP VPN では TGW 側に私設 IP のトンネル終端ができる。",
+          "security": [
+            "Private IP VPN (IPsec over DX)"
+          ],
+          "logs": [
+            "Transit Gateway フローログ",
+            "Site-to-Site VPN トンネルアクティビティログ (Private IP VPN 利用時)"
+          ]
+        },
+        {
+          "id": "h7",
+          "kind": "workload",
+          "name": "VPC 内の業務システム",
+          "zone": "AWS",
+          "protocol": "業務アプリの通信",
+          "detail": "SG で拠点 CIDR から必要ポートだけを許可する。",
+          "security": [
+            "SG で拠点 CIDR から必要ポートだけ許可"
+          ],
+          "logs": [
+            "VPC フローログ"
+          ]
+        },
+        {
+          "id": "h8",
+          "kind": "management",
+          "name": "管理 API (Direct Connect コンソール / API)",
+          "zone": "AWS",
+          "protocol": "HTTPS (TLS 1.2 以上)",
+          "detail": "接続・VIF・DX ゲートウェイ・MACsec 鍵の操作は Direct Connect API で行われ、CloudTrail に記録される。",
+          "security": [
+            "設定変更の CloudTrail 監査"
+          ],
+          "logs": [
+            "CloudTrail (Direct Connect API)"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "暗号化",
+          "title": "MACsec (must_encrypt)",
+          "detail": "MACsec 対応の専用接続 (10/100/400 Gbps、対応ロケーションのみ) で CKN/CAK (64 桁 16 進、AES-256) を接続に関連付け、拠点ルーターにも同じ鍵を設定する。暗号モードの既定は should_encrypt (暗号化に失敗すると平文にフォールバック) のため、検証後に must_encrypt にする。暗号化されるのは拠点ルーターと DX 機器の間のクロスコネクトだけで、端から端までではない。",
+          "level": "推奨",
+          "setting": "create-connection --request-mac-sec / associate-mac-sec-key / update-connection --encryption-mode must_encrypt",
+          "threat": "回線区間・構内配線での盗聴",
+          "factRef": "f-aws-dx-07"
+        },
+        {
+          "id": "c2",
+          "layer": "暗号化",
+          "title": "Private IP VPN (IPsec over DX)",
+          "detail": "トランジット VIF + DX ゲートウェイ + TGW の構成で、私設 IP を使う Site-to-Site VPN を DX 上に張る (Outside IP address type = PrivateIpv4、Transport attachment に DX ゲートウェイの TGW アタッチメント)。パブリック VIF や公開 IP を使わずに IPsec で暗号化できる。ホスト型接続など MACsec が使えない場合の選択肢になる。",
+          "level": "推奨",
+          "setting": "create-vpn-connection --options OutsideIpAddressType=PrivateIpv4,TransportTransitGatewayAttachmentId=<DXGW の TGW アタッチメント>",
+          "threat": "暗号化されない専用線上での盗聴・改ざん",
+          "factRef": "f-aws-dx-13"
+        },
+        {
+          "id": "c3",
+          "layer": "ID・認証",
+          "title": "BGP MD5 認証",
+          "detail": "VIF 作成時に BGP 認証キー (authKey) を自分で指定するか AWS に生成させ、拠点ルーターに同じキーを設定する。AWS 側の MD5 は既定で有効で無効化できない。",
+          "level": "必須",
+          "setting": "VIF の BGP authentication key (CLI: authKey)",
+          "threat": "BGP セッションへのなりすまし・経路注入",
+          "factRef": "f-aws-dx-15"
+        },
+        {
+          "id": "c4",
+          "layer": "アクセス制御",
+          "title": "許可プレフィックスで広告経路を限定",
+          "detail": "DX ゲートウェイと TGW の関連付けでは許可プレフィックスに入れた CIDR だけが拠点へ広告される。VGW の関連付けでは VPC CIDR と同じかより広い範囲を指定するフィルターとして働く。業務で必要な VPC CIDR だけを入れる。",
+          "level": "必須",
+          "setting": "create-direct-connect-gateway-association --add-allowed-prefixes-to-direct-connect-gateway",
+          "threat": "不要な VPC が拠点から見える・届く",
+          "factRef": "f-aws-dx-16"
+        },
+        {
+          "id": "c5",
+          "layer": "アクセス制御",
+          "title": "VPC 間通信の抑止",
+          "detail": "同じ DX ゲートウェイに複数 VPC を関連付けると、拠点が上位集約経路 (スーパーネット) を広告した場合などに VPC 間で通信が起きうる。本番と開発など分けたい VPC は DX ゲートウェイを分け、スーパーネットを広告せず、SG でも VPC 間を遮断する。",
+          "level": "推奨",
+          "setting": "DX ゲートウェイの分割 / 拠点の広告経路 / SG",
+          "threat": "環境間 (本番⇔開発) の意図しない通信",
+          "factRef": "f-aws-dx-18"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "受信プレフィックス数の割り当て",
+          "detail": "プライベート/トランジット VIF ごとに受け入れるプレフィックス数を割り当てる (既定 100、最大 1,000 / アドレスファミリー)。超過すると BGP がダウンするため、広告数に見合う値にし、VirtualInterfaceBgpPrefixesAccepted を監視する。",
+          "level": "推奨",
+          "setting": "VIF の prefixPoolAllocatedCountIpv4 / prefixPoolAllocatedCountIpv6",
+          "threat": "経路の大量広告 (誤設定) による BGP 断",
+          "factRef": "f-aws-dx-26"
+        },
+        {
+          "id": "c7",
+          "layer": "ネットワーク",
+          "title": "冗長接続 (Resiliency Toolkit)",
+          "detail": "Connection wizard で最大回復性 (複数ロケーション×各 2 接続、SLA 99.99%) または高回復性 (2 ロケーション、SLA 99.9%) を選んで発注する。フェイルオーバーテストで BGP を意図的に落として切替を確かめる。",
+          "level": "推奨",
+          "setting": "Direct Connect コンソール > Connection wizard / start-bgp-failover-test",
+          "threat": "回線・機器・ロケーション障害による業務停止",
+          "factRef": "f-aws-dx-19"
+        },
+        {
+          "id": "c8",
+          "layer": "監視・ログ",
+          "title": "接続・BGP・暗号状態のアラーム",
+          "detail": "AWS/DX 名前空間の ConnectionState、VirtualInterfaceBgpStatus、ConnectionEncryptionState (MACsec が 1=up) にアラームを設定する。メトリクスは既定で 5 分間隔。",
+          "level": "推奨",
+          "setting": "CloudWatch アラーム (AWS/DX)",
+          "threat": "回線断・暗号化断に気付かない",
+          "factRef": "f-aws-dx-22"
+        },
+        {
+          "id": "c9",
+          "layer": "監視・ログ",
+          "title": "設定変更の CloudTrail 監査",
+          "detail": "接続・VIF・DX ゲートウェイ・MACsec 鍵の操作はすべて CloudTrail に記録される。証跡を作り長期保管する。",
+          "level": "必須",
+          "setting": "CloudTrail 証跡 (マルチリージョン)",
+          "threat": "VIF・許可プレフィックスの無断変更",
+          "factRef": "f-aws-dx-23"
+        },
+        {
+          "id": "c10",
+          "layer": "運用・鍵管理",
+          "title": "MACsec 鍵の保管とローテーション",
+          "detail": "CKN/CAK は Secrets Manager にシークレットとして保管される。キーチェーンに最大 3 組まで登録でき、通信を止めずに手動でローテーションできる。シークレットの削除予約をすると CKN が読めず接続に影響するため、削除操作を権限で制限する。",
+          "level": "推奨",
+          "setting": "associate-mac-sec-key (--secret-arn または --ckn/--cak)",
+          "threat": "鍵の長期使用・誤削除による暗号化断",
+          "factRef": "f-aws-dx-12"
+        },
+        {
+          "id": "c11",
+          "layer": "運用・鍵管理",
+          "title": "LOA-CFA の真正性確認",
+          "detail": "AWS が発行する LOA-CFA (接続承認書) はデジタル署名と透かし入り。通信事業者へ渡す前に署名パネルで有効性を確かめる。",
+          "level": "推奨",
+          "setting": "Direct Connect コンソール > LOA-CFA のダウンロード / describe-loa",
+          "threat": "偽造 LOA による不正なクロスコネクト",
+          "factRef": "f-aws-dx-25"
+        },
+        {
+          "id": "c12",
+          "layer": "アクセス制御",
+          "title": "SG で拠点 CIDR から必要ポートだけ許可",
+          "detail": "VPC 内の業務システムの SG で、拠点 CIDR から業務ポートだけを許可する。",
+          "level": "必須",
+          "setting": "EC2 セキュリティグループ",
+          "threat": "拠点の侵害端末からの横展開",
+          "factRef": "f-aws-dx-29"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "Direct Connect CloudWatch メトリクス",
+          "service": "CloudWatch メトリクス (AWS/DX)",
+          "hop": "h4",
+          "records": "接続: ConnectionState、ConnectionBpsEgress/Ingress、ConnectionPpsEgress/Ingress、ConnectionErrorCount、ConnectionLightLevelTx/Rx、ConnectionEncryptionState。VIF: VirtualInterfaceBpsEgress/Ingress、VirtualInterfaceBgpStatus、VirtualInterfaceBgpPrefixesAccepted/Advertised。",
+          "answers": [
+            "回線・BGP がいつ落ちたか",
+            "MACsec 暗号化が切れていないか",
+            "受信経路数が増えていないか"
+          ],
+          "enable": "設定不要。既定で 5 分間隔で提供される。",
+          "defaultOn": true,
+          "retention": "Direct Connect のページには保持期間の記載なし (確認できず)。",
+          "factRef": "f-aws-dx-21"
+        },
+        {
+          "id": "l2",
+          "name": "Transit Gateway フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h6",
+          "records": "TGW を通る IP 通信 (tgw-attachment-id、送信元/宛先 VPC・アドレス・ポート、ルート無し等の破棄理由)。",
+          "answers": [
+            "拠点からどの VPC へ通ったか",
+            "想定外の VPC 間通信があるか"
+          ],
+          "enable": "create-flow-logs --resource-type TransitGateway で作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-dx-27"
+        },
+        {
+          "id": "l3",
+          "name": "VPC フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h7",
+          "records": "ENI ごとの 5 タプル、バイト数、ACCEPT / REJECT。",
+          "answers": [
+            "拠点のどの端末が業務サーバーへ接続したか",
+            "SG で拒否された通信"
+          ],
+          "enable": "VPC・サブネット・ENI 単位で create-flow-logs を作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-dx-28"
+        },
+        {
+          "id": "l4",
+          "name": "Site-to-Site VPN トンネルアクティビティログ (Private IP VPN 利用時)",
+          "service": "CloudWatch Logs",
+          "hop": "h6",
+          "records": "IKE フェーズ状態、DPD、IPsec の詳細メッセージ (Site-to-Site VPN と同じ項目)。",
+          "answers": [
+            "DX 上の IPsec トンネルがいつ確立・切断したか"
+          ],
+          "enable": "Private IP VPN のトンネルオプションで Tunnel activity log を有効にする。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う。",
+          "factRef": "f-aws-dx-14"
+        },
+        {
+          "id": "l5",
+          "name": "CloudTrail (Direct Connect API)",
+          "service": "AWS CloudTrail",
+          "hop": "h8",
+          "records": "CreateConnection、CreatePrivateVirtualInterface などの API 呼び出しと、誰が (userIdentity)・いつ・どこから実行したか。",
+          "answers": [
+            "誰が VIF や許可プレフィックスを変更したか",
+            "誰が MACsec 鍵を関連付け・解除したか"
+          ],
+          "enable": "イベント履歴は既定で有効。継続記録には証跡を作成する。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡は配信先 S3 の保持設定に従う。",
+          "factRef": "f-aws-dx-23"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "回復性モデルとロケーションを決める",
+          "detail": "Resiliency Toolkit の Connection wizard で最大回復性 / 高回復性 / 開発・テストから選び、DX ロケーションとポート速度 (1/10/100/400 Gbps) を決める。MACsec を使う場合は対応ロケーション・速度を確認する。",
+          "console": "Direct Connect コンソール > 接続を作成 > Connection wizard",
+          "cli": "",
+          "security": "本番は同一機器に終端しない冗長構成にする。",
+          "factRef": "f-aws-dx-19"
+        },
+        {
+          "no": 2,
+          "title": "専用接続を発注 (ホスト型はパートナーに依頼して承諾)",
+          "detail": "専用接続は MACsec を要求して作成する。ホスト型はパートナーが作成した接続を承諾する。",
+          "console": "Direct Connect コンソール > 接続を作成 (Classic または wizard)",
+          "cli": "aws directconnect create-connection --location <ロケーションコード> --bandwidth 10Gbps --connection-name dx-main-1 --request-mac-sec ; aws directconnect confirm-connection --connection-id dxcon-xxxxxxxx",
+          "security": "ホスト型接続では MACsec を使えないため、暗号化は Private IP VPN で行う。",
+          "factRef": "f-aws-dx-11"
+        },
+        {
+          "no": 3,
+          "title": "LOA-CFA を取得し回線を手配",
+          "detail": "LOA-CFA を取得して通信事業者に渡し、クロスコネクトを手配する。",
+          "console": "Direct Connect コンソール > 接続 > LOA-CFA をダウンロード",
+          "cli": "aws directconnect describe-loa --connection-id dxcon-xxxxxxxx",
+          "security": "LOA の署名が有効かを確かめてから渡す。",
+          "factRef": "f-aws-dx-25"
+        },
+        {
+          "no": 4,
+          "title": "MACsec 鍵を関連付けて must_encrypt に",
+          "detail": "64 桁 16 進の CKN/CAK を生成して接続に関連付け、拠点ルーターにも同じ鍵を設定する。暗号化 up を確認後に must_encrypt にする。",
+          "console": "Direct Connect コンソール > 接続 > MACsec キーを関連付け / 接続を更新",
+          "cli": "aws directconnect associate-mac-sec-key --connection-id dxcon-xxxxxxxx --ckn <64桁16進> --cak <64桁16進> ; aws directconnect update-connection --connection-id dxcon-xxxxxxxx --encryption-mode must_encrypt",
+          "security": "鍵は TLS 1.3 の経路で登録する (公式推奨)。鍵の値を作業記録やチケットに残さない。",
+          "factRef": "f-aws-dx-09"
+        },
+        {
+          "no": 5,
+          "title": "Direct Connect ゲートウェイを作成",
+          "detail": "Amazon 側 ASN を決めて DX ゲートウェイを作る。本番と開発で分ける場合は複数作る。",
+          "console": "Direct Connect コンソール > Direct Connect ゲートウェイ > 作成",
+          "cli": "aws directconnect create-direct-connect-gateway --direct-connect-gateway-name dxgw-prod --amazon-side-asn 64512",
+          "security": "環境ごとに DX ゲートウェイを分けると VPC 間通信を防ぎやすい。",
+          "factRef": "f-aws-dx-18"
+        },
+        {
+          "no": 6,
+          "title": "TGW と関連付け、許可プレフィックスを設定",
+          "detail": "DX ゲートウェイと TGW を関連付け、拠点へ広告する CIDR を許可プレフィックスに入れる (TGW 関連付けでは必須)。",
+          "console": "Direct Connect ゲートウェイ > ゲートウェイの関連付け > ゲートウェイを関連付け",
+          "cli": "aws directconnect create-direct-connect-gateway-association --direct-connect-gateway-id <DXGW ID> --gateway-id tgw-0123456789abcdef0 --add-allowed-prefixes-to-direct-connect-gateway cidr=10.10.0.0/16",
+          "security": "0.0.0.0/0 などの広い範囲を入れず、必要な VPC CIDR だけにする。",
+          "factRef": "f-aws-dx-16"
+        },
+        {
+          "no": 7,
+          "title": "トランジット VIF を作成 (BGP MD5 キー付き)",
+          "detail": "VLAN、拠点側 ASN、BGP 認証キー、受信プレフィックス割り当てを指定してトランジット VIF を作る。ルーター設定ファイルをダウンロードして拠点ルーターに設定する。",
+          "console": "Direct Connect コンソール > 仮想インターフェイス > 作成 (タイプ: トランジット)",
+          "cli": "aws directconnect create-transit-virtual-interface --connection-id dxcon-xxxxxxxx --new-transit-virtual-interface virtualInterfaceName=tvif-prod,vlan=101,asn=65000,authKey=<BGPキー>,addressFamily=ipv4,directConnectGatewayId=<DXGW ID>,prefixPoolAllocatedCountIpv4=100",
+          "security": "BGP キーは推測困難な値にし、ルーター設定のバックアップでも保護する。",
+          "factRef": "f-aws-dx-03"
+        },
+        {
+          "no": 8,
+          "title": "(暗号化が必要なら) Private IP VPN を張る",
+          "detail": "DX ゲートウェイの TGW アタッチメント ID を調べ、私設 IP の CGW を作り、OutsideIpAddressType=PrivateIpv4 で VPN 接続を作る。トンネルオプションは Site-to-Site VPN と同じく IKEv2・強い暗号に絞る。",
+          "console": "VPC コンソール > Site-to-Site VPN 接続を作成 (Outside IP address type = PrivateIpv4、Transport attachment ID)",
+          "cli": "aws ec2 describe-transit-gateway-attachments --filters Name=resource-type,Values=direct-connect-gateway ; aws ec2 create-customer-gateway --type ipsec.1 --ip-address 10.200.0.1 --bgp-asn 65000 ; aws ec2 create-vpn-connection --type ipsec.1 --customer-gateway-id cgw-0123456789abcdef0 --transit-gateway-id tgw-0123456789abcdef0 --options file://private-vpn-options.json",
+          "security": "private-vpn-options.json に OutsideIpAddressType=PrivateIpv4 と TransportTransitGatewayAttachmentId を入れる。Accelerated VPN は DX 上では使えない。",
+          "factRef": "f-aws-dx-05"
+        },
+        {
+          "no": 9,
+          "title": "ルート・SG・フローログを設定",
+          "detail": "VPC ルートテーブルに拠点 CIDR → TGW を追加し、業務システムの SG で必要ポートだけ許可し、TGW と VPC のフローログを作る。",
+          "console": "VPC コンソール > ルートテーブル / セキュリティグループ / フローログ",
+          "cli": "aws ec2 create-route --route-table-id rtb-0123456789abcdef0 --destination-cidr-block 192.168.0.0/16 --transit-gateway-id tgw-0123456789abcdef0 ; aws ec2 create-flow-logs --resource-type TransitGateway --resource-ids tgw-0123456789abcdef0 --log-destination-type s3 --log-destination arn:aws:s3:::example-flowlogs-bucket",
+          "security": "フローログ用バケットへの書き込み・削除権限を絞る。",
+          "factRef": "f-aws-dx-27"
+        },
+        {
+          "no": 10,
+          "title": "監視アラームとフェイルオーバーテスト",
+          "detail": "ConnectionState・VirtualInterfaceBgpStatus・ConnectionEncryptionState にアラームを設定し、冗長 VIF へ切り替わるかをフェイルオーバーテストで確かめる。",
+          "console": "CloudWatch > アラーム / Direct Connect > 仮想インターフェイス > フェイルオーバーテストを開始",
+          "cli": "aws cloudwatch put-metric-alarm --alarm-name dx-encryption-down --namespace AWS/DX --metric-name ConnectionEncryptionState --dimensions Name=ConnectionId,Value=dxcon-xxxxxxxx --statistic Minimum --period 300 --evaluation-periods 1 --threshold 1 --comparison-operator LessThanThreshold --alarm-actions arn:aws:sns:ap-northeast-1:123456789012:ops-alert ; aws directconnect start-bgp-failover-test --virtual-interface-id dxvif-xxxxxxxx --test-duration-in-minutes 60",
+          "security": "メンテナンス期間中はフェイルオーバーテストを行わない (公式注意事項)。",
+          "factRef": "f-aws-dx-30"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "専用線区間での盗聴・改ざん",
+          "impact": "暗号化されていない業務データが回線・構内で読まれる",
+          "mitigations": [
+            "c1",
+            "c2"
+          ]
+        },
+        {
+          "threat": "BGP セッションのなりすまし・不正経路の注入",
+          "impact": "通信が意図しない宛先へ流れる、経路が乗っ取られる",
+          "mitigations": [
+            "c3",
+            "c4",
+            "c6"
+          ]
+        },
+        {
+          "threat": "不要な VPC・環境間の到達",
+          "impact": "拠点や別環境から本番 VPC へ届いてしまう",
+          "mitigations": [
+            "c4",
+            "c5",
+            "c12"
+          ]
+        },
+        {
+          "threat": "回線・ロケーション障害",
+          "impact": "基幹システムが使えなくなる",
+          "mitigations": [
+            "c7",
+            "c8"
+          ]
+        },
+        {
+          "threat": "MACsec 鍵の漏えい・誤削除",
+          "impact": "暗号化の無効化、または接続断",
+          "mitigations": [
+            "c10",
+            "c9"
+          ]
+        },
+        {
+          "threat": "偽造 LOA や無断の VIF 追加",
+          "impact": "第三者の回線が自社の DX 接続へつながる",
+          "mitigations": [
+            "c11",
+            "c9"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "Direct Connect は既定で通信を暗号化しない。暗号化には MACsec か IPsec (Site-to-Site VPN / Private IP VPN) を組み合わせる。",
+          "factRef": "f-aws-dx-04"
+        },
+        {
+          "text": "MACsec は対応ロケーションの 10/100/400 Gbps 専用接続のみ。ホスト型接続では使えず、暗号化は L2 の点対点で端から端までではない。",
+          "factRef": "f-aws-dx-10"
+        },
+        {
+          "text": "新しい MACsec 接続の暗号モードの既定は should_encrypt (失敗時は平文にフォールバック)。",
+          "factRef": "f-aws-dx-08"
+        },
+        {
+          "text": "VIF の受信プレフィックス割り当ての既定は 100 / アドレスファミリー。超過すると BGP がダウンする。",
+          "factRef": "f-aws-dx-26"
+        },
+        {
+          "text": "ホスト型接続はトラフィックポリシングされ、上限を超えた分は破棄される。",
+          "factRef": "f-aws-dx-24"
+        },
+        {
+          "text": "トランジット VIF の MTU は 1500 または 8500 (ジャンボフレーム)。",
+          "factRef": "f-aws-dx-17"
+        },
+        {
+          "text": "Private IP VPN は DX のみの場合より多い経路数 (送信 5000・受信 1000) を扱える。",
+          "factRef": "f-aws-dx-20"
+        },
+        {
+          "text": "Direct Connect 上の Private IP VPN では Accelerated VPN を使えない。",
+          "factRef": "f-aws-dx-05"
+        },
+        {
+          "text": "拠点ルーターは BGP と BGP MD5 認証、802.1Q VLAN に対応している必要がある。",
+          "factRef": "f-aws-dx-02"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-dx-01",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html",
+          "anchor": "Direct Connect links your internal network to a Direct Connect location over a standard Ethernet fiber-optic cable.",
+          "ja": "Direct Connect は社内ネットワークと DX ロケーションを標準の Ethernet 光ファイバーでつなぐ。"
+        },
+        {
+          "id": "f-aws-dx-02",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html",
+          "anchor": "Your device must support Border Gateway Protocol (BGP) and BGP MD5 authentication.",
+          "ja": "拠点機器は BGP と BGP MD5 認証に対応している必要がある。"
+        },
+        {
+          "id": "f-aws-dx-03",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/Welcome.html",
+          "anchor": "This type of interface is used to access one or more Amazon VPC Transit Gateways associated with Direct Connect gateways.",
+          "ja": "トランジット VIF は DX ゲートウェイに関連付けた Transit Gateway へ届くために使う。"
+        },
+        {
+          "id": "f-aws-dx-04",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/encryption-in-transit.html",
+          "anchor": "AWS Direct Connect does not encrypt your traffic that is in transit by default.",
+          "ja": "Direct Connect は既定では通信を暗号化しない。"
+        },
+        {
+          "id": "f-aws-dx-05",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/private-ip-dx-steps.html",
+          "anchor": "The Enable acceleration option is not applicable for VPN connections over Direct Connect.",
+          "ja": "Direct Connect 上の VPN (Private IP VPN) では Accelerated VPN (Enable acceleration) を使えない。"
+        },
+        {
+          "id": "f-aws-dx-06",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "MACsec provides Layer 2 point-to-point encryption over the cross-connect to AWS, operating between two Layer 3 routers.",
+          "ja": "MACsec はクロスコネクト上で 2 台のルーター間の L2 点対点暗号化を行う。"
+        },
+        {
+          "id": "f-aws-dx-07",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "MACsec provides point-to-point security on Ethernet links; therefore it does not provide end-to-end encryption across multiple sequential Ethernet or other network segments.",
+          "ja": "MACsec は Ethernet リンク単位の保護で、複数区間をまたぐ端から端までの暗号化ではない。"
+        },
+        {
+          "id": "f-aws-dx-08",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "By default, new MACsec-enabled connections are set to \"should_encrypt\" mode to prevent potential connectivity issues during initial setup.",
+          "ja": "新しい MACsec 接続は既定で should_encrypt モードになる。"
+        },
+        {
+          "id": "f-aws-dx-09",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "In this mode, the connection requires MACsec encryption for all traffic.",
+          "ja": "must_encrypt モードでは全通信に MACsec 暗号化を必須にする。"
+        },
+        {
+          "id": "f-aws-dx-10",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "MACsec is supported on 10 Gbps , 100 Gbps, and 400 Gbps dedicated Direct Connect connections at selected points of presence.",
+          "ja": "MACsec は一部ロケーションの 10/100/400 Gbps 専用接続で使える。"
+        },
+        {
+          "id": "f-aws-dx-11",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "MACsec encryption operates between the two specific devices on Layer 2 and is not supported on hosted connections.",
+          "ja": "MACsec はホスト型接続では使えない。"
+        },
+        {
+          "id": "f-aws-dx-12",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/MACsec.html",
+          "anchor": "Secrets Manager stores your pre-shared CKN and CAK pairs as a secret that the Secrets Manager’s root key encrypts.",
+          "ja": "CKN/CAK の組は Secrets Manager にシークレットとして暗号化保管される。"
+        },
+        {
+          "id": "f-aws-dx-13",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/private-ip-dx.html",
+          "anchor": "With private IP VPN, you can deploy IPsec VPN over Direct Connect, encrypting traffic between your on-premises network and AWS, without the use of public IP addresses or additional third-party VPN equipment.",
+          "ja": "Private IP VPN で、公開 IP や他社 VPN 機器を使わずに Direct Connect 上へ IPsec VPN を張れる。"
+        },
+        {
+          "id": "f-aws-dx-14",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/private-ip-dx.html",
+          "anchor": "Private IP Site-to-Site VPN works over an Direct Connect transit virtual interface (VIF).",
+          "ja": "Private IP VPN はトランジット VIF の上で動く。"
+        },
+        {
+          "id": "f-aws-dx-15",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html",
+          "anchor": "AWS enables MD5 by default. You cannot modify this option.",
+          "ja": "AWS 側の BGP MD5 は既定で有効で、変更できない。"
+        },
+        {
+          "id": "f-aws-dx-16",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html",
+          "anchor": "For Transit Gateway associations, only the allowed prefixes entered will be advertised to on-premises.",
+          "ja": "TGW との関連付けでは、許可プレフィックスに入れた経路だけが拠点へ広告される。"
+        },
+        {
+          "id": "f-aws-dx-17",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html",
+          "anchor": "The MTU of a transit virtual interface can be either 1500 or 8500 (jumbo frames).",
+          "ja": "トランジット VIF の MTU は 1500 か 8500。"
+        },
+        {
+          "id": "f-aws-dx-18",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-gateways-intro.html",
+          "anchor": "Provision a single Direct Connect Gateway for each VPC that you want to connect to your on-premises network instead of using the same Direct Connect Gateway for multiple VPCs.",
+          "ja": "VPC 間通信を防ぎたい場合は、VPC ごとに DX ゲートウェイを分ける。"
+        },
+        {
+          "id": "f-aws-dx-19",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/resiliency_toolkit.html",
+          "anchor": "Maximum resiliency: This model provides you a way to order dedicated connections to achieve an SLA of 99.99%.",
+          "ja": "最大回復性モデルは SLA 99.99% を目指す専用接続の発注方法。"
+        },
+        {
+          "id": "f-aws-dx-20",
+          "url": "https://docs.aws.amazon.com/vpn/latest/s2svpn/private-ip-dx.html",
+          "anchor": "Private IP VPN connections offer higher route limits (5000 outbound routes and 1000 inbound routes) as compared to Direct Connect alone",
+          "ja": "Private IP VPN は DX 単体より多い経路数 (送信 5000・受信 1000) を扱える。"
+        },
+        {
+          "id": "f-aws-dx-21",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html",
+          "anchor": "By default, CloudWatch provides Direct Connect metric data in 5-minute intervals.",
+          "ja": "Direct Connect のメトリクスは既定で 5 分間隔。"
+        },
+        {
+          "id": "f-aws-dx-22",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html",
+          "anchor": "1 indicates the connection encryption is up, and 0 indicates the connection encryption is down.",
+          "ja": "ConnectionEncryptionState は 1 で暗号化 up、0 で down。"
+        },
+        {
+          "id": "f-aws-dx-23",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/logging_dc_api_calls.html",
+          "anchor": "CloudTrail captures all API calls for Direct Connect as events.",
+          "ja": "CloudTrail は Direct Connect の API 呼び出しをすべてイベントとして記録する。"
+        },
+        {
+          "id": "f-aws-dx-24",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/hosted_connection.html",
+          "anchor": "AWS uses traffic policing on hosted connections, which means that when the traffic rate reaches the configured maximum rate, excess traffic is dropped.",
+          "ja": "ホスト型接続はポリシングされ、上限超過分は破棄される。"
+        },
+        {
+          "id": "f-aws-dx-25",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/dedicated_connection.html",
+          "anchor": "The downloaded LoA is digitally signed and watermarked to validate the authenticity of the LoA issued by AWS.",
+          "ja": "LOA はデジタル署名と透かしで真正性を確認できる。"
+        },
+        {
+          "id": "f-aws-dx-26",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/prefix-controls.html",
+          "anchor": "If the number of prefixes advertised on a VIF exceeds the allocated count, the BGP session on that VIF will go down and enter an idle state (BGP DOWN).",
+          "ja": "VIF に割り当てた数を超えて経路が広告されると BGP がダウンする (既定割り当ては 100)。"
+        },
+        {
+          "id": "f-aws-dx-27",
+          "url": "https://docs.aws.amazon.com/vpc/latest/tgw/tgw-flow-logs.html",
+          "anchor": "Flow log data can be published to Amazon CloudWatch Logs, Amazon S3, or Firehose.",
+          "ja": "TGW フローログは CloudWatch Logs・S3・Firehose へ出力できる。"
+        },
+        {
+          "id": "f-aws-dx-28",
+          "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "anchor": "Flow log data is collected outside of the path of your network traffic, and therefore does not affect network throughput or latency.",
+          "ja": "VPC フローログは通信経路の外で収集され、スループットや遅延に影響しない。"
+        },
+        {
+          "id": "f-aws-dx-29",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-gateways-intro.html",
+          "anchor": "Set up security groups on the instances and other resources in the VPC to block traffic between VPCs",
+          "ja": "VPC 間通信を防ぐため、VPC 内のリソースの SG で遮断する。"
+        },
+        {
+          "id": "f-aws-dx-30",
+          "url": "https://docs.aws.amazon.com/directconnect/latest/UserGuide/resiliency_failover.html",
+          "anchor": "Use the test to make sure that traffic routes over redundant virtual interfaces when a virtual interface is out of service.",
+          "ja": "フェイルオーバーテストで、VIF 停止時に冗長 VIF へ切り替わるか確かめる。"
+        }
+      ]
+    },
+    {
+      "id": "aws-client-vpn",
+      "cloud": "AWS",
+      "name": "AWS Client VPN (リモートアクセス VPN)",
+      "category": "リモートアクセス VPN",
+      "summary": "在宅などの社外端末に OpenVPN 系のクライアントを入れ、インターネット越しに TLS で Client VPN エンドポイントへ接続し、VPC (サブネット関連付け) または Transit Gateway の先の業務システムへ入る。認証は相互証明書・Active Directory・SAML の 3 方式と、相互証明書 + 利用者認証の組合せ。認可ルール・SG・接続ハンドラー (Lambda)・デバイスポスチャ (Cedar) で到達範囲と端末状態を制御する。",
+      "useCases": [
+        "在宅勤務の社給 PC から VPC 内の業務システムへ",
+        "SAML (Entra ID / IAM Identity Center 等) + MFA で社外から社内システムへ",
+        "Transit Gateway 経由で複数 VPC・オンプレへ 1 つの入口から"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "AWS 提供クライアント (Windows 11 x64 / Arm64)",
+          "note": "3 方式すべて利用可。デバイスポスチャ (6.2.0 以降) とクライアントルート強制 (5.2.0 以降) も使える。x64 は .NET Framework 4.7.2 以上、Arm64 は 4.8.1 以上。",
+          "factRef": "f-aws-cvpn-15"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "AWS 提供クライアント (macOS 14〜27、x86_64 / ARM64)",
+          "note": "3 方式すべて利用可。デバイスポスチャの信頼プロバイダーは CrowdStrike・Jamf・JumpCloud が macOS に対応。",
+          "factRef": "f-aws-cvpn-16"
+        },
+        {
+          "device": "linux",
+          "support": "条件付き",
+          "client": "AWS 提供クライアント (Ubuntu 22.04 / 24.04 / 26.04、AMD64) または OpenVPN クライアント",
+          "note": "AWS 提供クライアントは Ubuntu の AMD64 のみ。他のディストリビューションは OpenVPN クライアントで相互証明書・AD 認証なら接続できるが、SAML は使えない。",
+          "factRef": "f-aws-cvpn-17"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "OpenVPN 互換クライアント (OpenVPN Connect アプリ)",
+          "note": "AWS 提供クライアントは iOS 版がない。OpenVPN アプリで設定ファイルを取り込めば相互証明書・AD 認証では接続できるが、SAML 認証のエンドポイントには接続できない。デバイスポスチャも使えない。",
+          "factRef": "f-aws-cvpn-18"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "OpenVPN 互換クライアント (OpenVPN Connect アプリ)",
+          "note": "ios と同じ。SAML 不可・デバイスポスチャ不可。",
+          "factRef": "f-aws-cvpn-18"
+        },
+        {
+          "device": "browser",
+          "support": "不可",
+          "client": "なし",
+          "note": "VPN クライアントが必須。セルフサービスポータルはブラウザで設定ファイルと AWS 提供クライアントをダウンロードするだけで、業務システムへの接続はできない。",
+          "factRef": "f-aws-cvpn-27"
+        },
+        {
+          "device": "onprem",
+          "support": "対象外",
+          "client": "-",
+          "note": "個々の端末にクライアントを入れる方式。拠点 LAN 全体をつなぐ用途は Site-to-Site VPN / Direct Connect が担う。",
+          "factRef": "f-aws-cvpn-01"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末向けの方式。センサー等の組込み機器からの接続についての公式記載は確認できず。",
+          "factRef": "f-aws-cvpn-01"
+        }
+      ],
+      "hops": [
+        {
+          "id": "i1",
+          "kind": "identity",
+          "name": "認証基盤 (SAML IdP / Active Directory / ACM の証明書)",
+          "zone": "AWS",
+          "protocol": "SAML 2.0 (HTTP Redirect、ACS は http://127.0.0.1:35001) / Directory Service / X.509",
+          "detail": "SAML では AWS 提供クライアントがブラウザを開いて IdP でサインインし、署名付きアサーションをエンドポイントへ渡す。AD は AWS Managed Microsoft AD または AD Connector。相互認証はクライアント証明書を ACM の CA チェーンで検証する。",
+          "security": [
+            "相互証明書 + SAML の多要素認証",
+            "IAM SAML プロバイダーの変更監視"
+          ],
+          "logs": [
+            "CloudTrail (Client VPN / IAM の管理イベント)"
+          ]
+        },
+        {
+          "id": "i2",
+          "kind": "identity",
+          "name": "端末状態の判定 (デバイス信頼プロバイダー / 接続ハンドラー Lambda)",
+          "zone": "AWS",
+          "protocol": "デバイスポスチャトークン (署名付き) / Lambda 同期呼び出し",
+          "detail": "デバイスポスチャでは CrowdStrike・Jamf・JumpCloud のトークンを Cedar の認可ポリシーで評価し、接続後も 5 分ごとに再評価する。接続ハンドラーは認証後・認可ルール評価前に Lambda で許可/拒否を返す。",
+          "security": [
+            "デバイスポスチャ (Cedar 認可ポリシー)",
+            "接続ハンドラー (Lambda)"
+          ],
+          "logs": [
+            "Client VPN 接続ログ"
+          ]
+        },
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "社外の利用者端末",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "AWS 提供クライアント (Windows / macOS / Ubuntu) または OpenVPN 互換クライアントに、エンドポイントから書き出した設定ファイルを取り込む。",
+          "security": [
+            "AWS 提供クライアントの利用",
+            "クライアントルート強制"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "OpenVPN (TLS 1.2 / 1.3)、UDP または TCP の 443 / 1194 (既定は UDP 443)",
+          "detail": "端末とエンドポイントの間は TLS で暗号化される。データチャネルは AES-256-GCM。",
+          "security": [
+            "TLS 設定を変えない"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "gateway",
+          "name": "Client VPN エンドポイント",
+          "zone": "AWS",
+          "protocol": "OpenVPN 終端",
+          "detail": "認証・接続ハンドラー・認可ポリシー・認可ルール (宛先 CIDR × グループ) を順に評価し、クライアント CIDR から IP を払い出す。セッションの最大時間 (既定 24 時間) で切断できる。",
+          "security": [
+            "相互証明書 + SAML の多要素認証",
+            "認可ルールでグループ別に宛先を限定",
+            "セッションタイムアウトで切断",
+            "証明書失効リスト (CRL)"
+          ],
+          "logs": [
+            "Client VPN 接続ログ",
+            "Client VPN CloudWatch メトリクス"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "ターゲットネットワーク (関連付けたサブネットの Client VPN ENI) または TGW アタッチメント",
+          "zone": "AWS",
+          "protocol": "VPC 内部ルーティング (サブネット関連付けでは IPv4 を ENI の IP へ SNAT)",
+          "detail": "サブネット関連付けでは ENI に SG が付き、送信元はクライアント IP から ENI の IP に変換される。TGW 直接アタッチでは SNAT されず送信元のクライアント IP が残るが、SG による認可は使えない。",
+          "security": [
+            "エンドポイントの SG と業務側 SG の参照"
+          ],
+          "logs": [
+            "VPC フローログ",
+            "Transit Gateway フローログ"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "workload",
+          "name": "VPC 内 (または TGW の先) の業務システム",
+          "zone": "AWS",
+          "protocol": "業務アプリの通信",
+          "detail": "業務システムの SG は Client VPN エンドポイントの SG (サブネット関連付けの場合) からの必要ポートだけを許可する。",
+          "security": [
+            "エンドポイントの SG と業務側 SG の参照"
+          ],
+          "logs": [
+            "VPC フローログ"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "相互証明書 + SAML の多要素認証",
+          "detail": "相互認証 (端末のクライアント証明書) と SAML フェデレーション (利用者) を組み合わせると両方の成功が必要になる。IdP 側で MFA を有効にする。SAML のアサーションと応答は署名必須で、エンドポイントあたり IdP は 1 つ。AD 認証を使う場合は AWS Managed Microsoft AD / AD Connector で MFA を有効にする (有効にすると接続時に MFA コードが求められる)。",
+          "level": "必須",
+          "setting": "--authentication-options Type=certificate-authentication,... Type=federated-authentication,FederatedAuthentication={SAMLProviderArn=...}",
+          "threat": "パスワード漏えい・私物端末からのなりすまし接続",
+          "factRef": "f-aws-cvpn-05"
+        },
+        {
+          "id": "c2",
+          "layer": "アクセス制御",
+          "title": "認可ルールでグループ別に宛先を限定",
+          "detail": "既定では認可ルールが無く誰もどこにも届かない。宛先 CIDR ごとに AD グループまたは IdP グループ (SAML の memberOf 属性) を指定して許可する。全クライアント許可のルールは AD / SAML を使わない場合や全員に開放する場合の選択肢なので、利用者認証を使うならグループを指定する。",
+          "level": "必須",
+          "setting": "authorize-client-vpn-ingress --target-network-cidr --access-group-id",
+          "threat": "全利用者が全ネットワークへ届く過剰権限",
+          "factRef": "f-aws-cvpn-04"
+        },
+        {
+          "id": "c3",
+          "layer": "アクセス制御",
+          "title": "エンドポイントの SG と業務側 SG の参照",
+          "detail": "サブネット関連付けでは VPC の既定 SG が自動で付くため、専用 SG に差し替える。業務システムの SG は Client VPN エンドポイントの SG を送信元にして必要ポートだけ許可する。TGW 直接アタッチでは SG による認可が使えないので認可ルールで絞る。",
+          "level": "必須",
+          "setting": "apply-security-groups-to-client-vpn-target-network / 業務 SG のインバウンド (送信元 = エンドポイント SG)",
+          "threat": "VPN 利用者から VPC 内全サーバーへの到達",
+          "factRef": "f-aws-cvpn-19"
+        },
+        {
+          "id": "c4",
+          "layer": "端末",
+          "title": "デバイスポスチャ (Cedar 認可ポリシー)",
+          "detail": "信頼プロバイダー (CrowdStrike・Jamf・JumpCloud) をエンドポイントに設定し、Cedar で「スコア 50 超」「ディスク暗号化有効」などの条件を書く。まずシャドーモードで接続ログに判定だけ記録し、問題がなければ強制する (強制に切り替えると既存セッションは全切断)。接続中も 5 分ごとに再評価し、外れた端末は切断する。AWS 提供クライアント 6.2.0 以降が必要で OpenVPN クライアントは不可。",
+          "level": "推奨",
+          "setting": "--device-posture-options / modify-client-vpn-endpoint-authorization-policy --shadow-mode",
+          "threat": "マルウェア感染・未暗号化の端末からの接続",
+          "factRef": "f-aws-cvpn-20"
+        },
+        {
+          "id": "c5",
+          "layer": "端末",
+          "title": "接続ハンドラー (Lambda)",
+          "detail": "名前が AWSClientVPN- で始まる Lambda を指定し、認証後・認可ルール評価前に platform、platform-version、public-ip、aws-client-version などで許可/拒否を返す。応答が無い・不正な場合は拒否される。30 秒でタイムアウトするため、プロビジョンド同時実行の設定が推奨されている。",
+          "level": "任意",
+          "setting": "--client-connect-options Enabled=true,LambdaFunctionArn=...",
+          "threat": "古いクライアント・想定外の OS や接続元からの接続",
+          "factRef": "f-aws-cvpn-23"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "クライアントルート強制",
+          "detail": "端末のメインルートテーブルを監視し、VPN の経路と競合するローカル経路を正してトンネル外への漏れを防ぐ。AWS 提供クライアント 5.2.0 以降 (IPv6 は 5.3.0 以降) が必要。トンネルが切れている間・再接続中は保護されない。",
+          "level": "推奨",
+          "setting": "--client-route-enforcement-options Enforced=true",
+          "threat": "端末側の経路操作によるトンネル外への通信漏れ",
+          "factRef": "f-aws-cvpn-25"
+        },
+        {
+          "id": "c7",
+          "layer": "ネットワーク",
+          "title": "スプリットトンネルの判断",
+          "detail": "既定は全トンネル (全通信が VPN)。スプリットトンネルを有効にするとエンドポイントのルートだけが端末へ配られ、それ以外はローカルから出る。社外通信も社内の検査を通したい場合は全トンネルのままにする。スプリット時はルート表の変更で全接続がリセットされる。",
+          "level": "任意",
+          "setting": "--split-tunnel / --no-split-tunnel",
+          "threat": "VPN 外の通信が会社の検査を通らない",
+          "factRef": "f-aws-cvpn-21"
+        },
+        {
+          "id": "c8",
+          "layer": "ID・認証",
+          "title": "セッションタイムアウトで切断",
+          "detail": "最大セッション時間を 8 / 10 / 12 / 24 時間から選ぶ (既定 24)。disconnect-on-session-timeout を有効にすると時間切れで切断し、SAML の利用者は再認証が必要になる。",
+          "level": "推奨",
+          "setting": "--session-timeout-hours 8 --disconnect-on-session-timeout",
+          "threat": "放置端末のセッション乗っ取り",
+          "factRef": "f-aws-cvpn-24"
+        },
+        {
+          "id": "c9",
+          "layer": "運用・鍵管理",
+          "title": "証明書失効リスト (CRL)",
+          "detail": "端末ごとに別のクライアント証明書を発行し、退職・紛失時は CRL に載せてエンドポイントへ取り込む。CRL の期限が切れると誰も接続できなくなるため CrlDaysToExpiry を監視する。",
+          "level": "必須",
+          "setting": "import-client-vpn-client-certificate-revocation-list",
+          "threat": "紛失・退職者の端末からの接続",
+          "factRef": "f-aws-cvpn-07"
+        },
+        {
+          "id": "c10",
+          "layer": "暗号化",
+          "title": "TLS 設定を変えない",
+          "detail": "エンドポイントから書き出した設定ファイルを使い、cipher や TLS の設定を書き換えない。エンドポイントが受け付けるのは TLS 1.3 / TLS 1.2 の ECDHE + AES-GCM と、データチャネルの AES-256-GCM のみ。",
+          "level": "推奨",
+          "setting": "export-client-vpn-client-configuration で書き出した .ovpn",
+          "threat": "弱い暗号設定・改変された設定ファイルの配布",
+          "factRef": "f-aws-cvpn-26"
+        },
+        {
+          "id": "c11",
+          "layer": "端末",
+          "title": "AWS 提供クライアントの利用",
+          "detail": "SAML・クライアントルート強制・デバイスポスチャは AWS 提供クライアントでのみ使える。Windows / macOS は自動で更新を通知するが、Ubuntu はパッケージリポジトリ経由で更新を続ける。",
+          "level": "推奨",
+          "setting": "AWS Client VPN ダウンロードページの公式クライアント",
+          "threat": "古い・非公式クライアントの脆弱性",
+          "factRef": "f-aws-cvpn-14"
+        },
+        {
+          "id": "c12",
+          "layer": "監視・ログ",
+          "title": "接続ログと認可判定の記録",
+          "detail": "接続ログを CloudWatch Logs に出し、接続元 IP・利用者名・証明書 CN・端末種別・通信量・認可ポリシーの判定 (permit / deny / error) を残す。相互認証の失敗は記録されない点に注意する。",
+          "level": "必須",
+          "setting": "--connection-log-options Enabled=true,CloudwatchLogGroup=...,IncludeAuthorizationPolicyContext=true",
+          "threat": "不正接続の追跡ができない",
+          "factRef": "f-aws-cvpn-08"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "IAM SAML プロバイダーの変更監視",
+          "detail": "IAM SAML プロバイダーのメタデータが不正な URL に書き換えられるとフィッシングにつながるため、CloudTrail で更新を監視する (公式推奨)。",
+          "level": "推奨",
+          "setting": "CloudTrail + EventBridge / CloudWatch のアラート (IAM の SAML プロバイダー更新)",
+          "threat": "IdP メタデータ改ざんによるフィッシング",
+          "factRef": "f-aws-cvpn-11"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "Client VPN 接続ログ",
+          "service": "CloudWatch Logs",
+          "hop": "h3",
+          "records": "connection-log-type、connection-attempt-status、connection-attempt-failure-reason (authorization-policy-deny、client-connect-failed など)、connection-id、client-ip、common-name、device-type、device-ip、port、ingress/egress-bytes・packets、connection-start/end-time、username、posture-compliance-statuses、authorization-policy-evaluation (result、evaluation-type、shadow-mode、device-token-status)、connection-duration-seconds。",
+          "answers": [
+            "誰が・いつ・どこ (公開 IP) から接続したか",
+            "どの端末 (証明書 CN・端末種別) か",
+            "接続がなぜ拒否されたか",
+            "デバイスポスチャで切断されたか"
+          ],
+          "enable": "エンドポイント作成時または変更時に Connection logging を有効にし、ロググループ (とストリーム) を指定する。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う。CloudWatch Logs の既定は無期限。",
+          "factRef": "f-aws-cvpn-28"
+        },
+        {
+          "id": "l2",
+          "name": "Client VPN CloudWatch メトリクス",
+          "service": "CloudWatch メトリクス (AWS/ClientVPN)",
+          "hop": "h3",
+          "records": "ActiveConnectionsCount、AuthenticationFailures、CrlDaysToExpiry、IdpCertDaysToExpiry、Ingress/EgressBytes、ClientConnectHandler* (拒否・タイムアウト等)、AuthorizationPolicyDeniedConnections、AuthorizationPolicyTerminatedConnections。",
+          "answers": [
+            "認証失敗が急増していないか",
+            "CRL や IdP 証明書の期限切れが近くないか",
+            "ポスチャで切断された数"
+          ],
+          "enable": "設定不要。5 分ごとに発行される。",
+          "defaultOn": true,
+          "retention": "Client VPN のページには保持期間の記載なし (確認できず)。",
+          "factRef": "f-aws-cvpn-29"
+        },
+        {
+          "id": "l3",
+          "name": "VPC フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h4",
+          "records": "Client VPN ENI と業務サーバー ENI の 5 タプル・ACCEPT/REJECT。サブネット関連付けでは送信元が ENI の IP に SNAT されるため、利用者の特定は接続ログと時刻で突き合わせる。",
+          "answers": [
+            "VPN 利用者がどのサーバー・ポートへ通信したか",
+            "SG で拒否された通信"
+          ],
+          "enable": "関連付けサブネットと業務 VPC に create-flow-logs を作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-cvpn-02"
+        },
+        {
+          "id": "l4",
+          "name": "Transit Gateway フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h4",
+          "records": "TGW 直接アタッチでは送信元のクライアント IP がそのまま残る。クライアント IP と時刻で接続ログと突き合わせて利用者を特定できる。",
+          "answers": [
+            "どの VPN 利用者がどの VPC へ通信したか"
+          ],
+          "enable": "create-flow-logs --resource-type TransitGateway で作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-cvpn-22"
+        },
+        {
+          "id": "l5",
+          "name": "CloudTrail (Client VPN / IAM の管理イベント)",
+          "service": "AWS CloudTrail",
+          "hop": "i1",
+          "records": "Client VPN の全 API 操作 (エンドポイント・認可ルール・CRL・接続の終了など) と IAM SAML プロバイダーの変更。",
+          "answers": [
+            "誰が認可ルールや認証方式を変えたか",
+            "誰が SAML メタデータを更新したか"
+          ],
+          "enable": "イベント履歴は既定で有効。長期保管には証跡を作成する。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡は配信先 S3 の保持設定に従う。",
+          "factRef": "f-aws-cvpn-30"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "サーバー証明書・クライアント証明書を用意して ACM へ",
+          "detail": "easy-rsa で CA・サーバー証明書・端末ごとのクライアント証明書を作り、エンドポイントを作るリージョンの ACM へ取り込む。サーバー証明書は認証方式にかかわらず必須。",
+          "console": "AWS Certificate Manager > 証明書をインポート",
+          "cli": "aws acm import-certificate --certificate fileb://server.crt --private-key fileb://server.key --certificate-chain fileb://ca.crt",
+          "security": "RSA 鍵は 1024 / 2048 ビットのみ対応のため 2048 を使う。CA の秘密鍵はオフラインで厳重に保管する。",
+          "factRef": "f-aws-cvpn-06"
+        },
+        {
+          "no": 2,
+          "title": "IdP にアプリを作り IAM SAML プロバイダーを登録",
+          "detail": "IdP に ACS URL http://127.0.0.1:35001、Audience urn:amazon:webservices:clientvpn のアプリを作り、memberOf (グループ) 属性を送るようにする。メタデータを IAM に登録する。",
+          "console": "IAM > ID プロバイダー > プロバイダーを追加 (SAML)",
+          "cli": "aws iam create-saml-provider --name ClientVPN-IdP --saml-metadata-document file://idp-metadata.xml",
+          "security": "IdP 側で MFA を必須にする。NameID はメール形式にする。",
+          "factRef": "f-aws-cvpn-10"
+        },
+        {
+          "no": 3,
+          "title": "接続ログ用ロググループを作成",
+          "detail": "接続ログの出力先を作り、保持期間を決める。",
+          "console": "CloudWatch > ロググループ > ロググループを作成",
+          "cli": "aws logs create-log-group --log-group-name /aws/clientvpn/prod ; aws logs put-retention-policy --log-group-name /aws/clientvpn/prod --retention-in-days 400",
+          "security": "監査要件に合わせ保持期間を設定する (既定は無期限)。",
+          "factRef": "f-aws-cvpn-28"
+        },
+        {
+          "no": 4,
+          "title": "Client VPN エンドポイントを作成",
+          "detail": "クライアント CIDR、サーバー証明書、相互証明書 + SAML、接続ログ、専用 SG、セッションタイムアウト、クライアントルート強制を指定して作る。TGW へ直接つなぐ場合は VPC / SG の代わりに --transit-gateway-configuration (TransitGatewayId、AvailabilityZones) を指定し、サブネット関連付けとは混在できない。",
+          "console": "VPC コンソール > クライアント VPN エンドポイント > 作成",
+          "cli": "aws ec2 create-client-vpn-endpoint --client-cidr-block 10.100.0.0/22 --server-certificate-arn arn:aws:acm:ap-northeast-1:123456789012:certificate/server-example --authentication-options Type=certificate-authentication,MutualAuthentication={ClientRootCertificateChainArn=arn:aws:acm:ap-northeast-1:123456789012:certificate/ca-example} Type=federated-authentication,FederatedAuthentication={SAMLProviderArn=arn:aws:iam::123456789012:saml-provider/ClientVPN-IdP} --connection-log-options Enabled=true,CloudwatchLogGroup=/aws/clientvpn/prod --vpc-id vpc-0123456789abcdef0 --security-group-ids sg-0aaaaaaaaaaaaaaaa --session-timeout-hours 8 --disconnect-on-session-timeout --client-route-enforcement-options Enforced=true --vpn-port 443",
+          "security": "既定 SG を使わず専用 SG を指定する。セッションは短めにする。",
+          "factRef": "f-aws-cvpn-05"
+        },
+        {
+          "no": 5,
+          "title": "ターゲットネットワーク (サブネット) を関連付け",
+          "detail": "可用性のため別 AZ のサブネットを関連付ける。",
+          "console": "クライアント VPN エンドポイント > ターゲットネットワークの関連付け > 関連付け",
+          "cli": "aws ec2 associate-client-vpn-target-network --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --subnet-id subnet-0aaaaaaaaaaaaaaaa",
+          "security": "関連付けると VPC の既定 SG が付くため、手順 7 で専用 SG に揃える。",
+          "factRef": "f-aws-cvpn-19"
+        },
+        {
+          "no": 6,
+          "title": "認可ルールを追加",
+          "detail": "宛先 CIDR ごとに許可する IdP グループ ID を指定する。",
+          "console": "クライアント VPN エンドポイント > 認可ルール > 認可ルールを追加",
+          "cli": "aws ec2 authorize-client-vpn-ingress --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --target-network-cidr 10.0.10.0/24 --access-group-id <IdPのグループID> --description \"accounting-app\"",
+          "security": "業務システム単位の小さな CIDR とグループで許可し、全グループ許可は避ける。",
+          "factRef": "f-aws-cvpn-04"
+        },
+        {
+          "no": 7,
+          "title": "SG を設定",
+          "detail": "エンドポイントに専用 SG を適用し、業務システムの SG ではその SG からの必要ポートだけを許可する。",
+          "console": "クライアント VPN エンドポイント > セキュリティグループ > セキュリティグループを適用",
+          "cli": "aws ec2 apply-security-groups-to-client-vpn-target-network --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --vpc-id vpc-0123456789abcdef0 --security-group-ids sg-0aaaaaaaaaaaaaaaa ; aws ec2 authorize-security-group-ingress --group-id sg-0bbbbbbbbbbbbbbbb --protocol tcp --port 443 --source-group sg-0aaaaaaaaaaaaaaaa",
+          "security": "TGW 直接アタッチでは SG 認可が使えないため認可ルールで絞る。",
+          "factRef": "f-aws-cvpn-22"
+        },
+        {
+          "no": 8,
+          "title": "(任意) VPC 以外へのルートを追加",
+          "detail": "ピア VPC やオンプレ側へ届ける場合、宛先 CIDR と関連付けサブネットを指定してルートを追加し、対応する認可ルールも足す。",
+          "console": "クライアント VPN エンドポイント > ルートテーブル > ルートを作成",
+          "cli": "aws ec2 create-client-vpn-route --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --destination-cidr-block 10.20.0.0/16 --target-vpc-subnet-id subnet-0aaaaaaaaaaaaaaaa",
+          "security": "ルートを足しても認可ルールが無ければ届かない。両方を最小限にする。",
+          "factRef": "f-aws-cvpn-21"
+        },
+        {
+          "no": 9,
+          "title": "(任意) デバイスポスチャを設定しシャドーモードで試す",
+          "detail": "信頼プロバイダーを設定し、Cedar の認可ポリシーをシャドーモードで付けて接続ログで判定を確認する。問題なければシャドーモードを無効にして強制する。",
+          "console": "クライアント VPN エンドポイント > 変更 > Device posture",
+          "cli": "aws ec2 modify-client-vpn-endpoint --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --device-posture-options Enabled=true,TrustProviders=[{TrustProviderType=crowdstrike,TenantId=<テナントID>,PublicSigningKeyUrl=https://assets-public.falcon.crowdstrike.com/zta/jwk.json}] ; aws ec2 modify-client-vpn-endpoint-authorization-policy --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --policy-document 'permit(principal, action, resource) when { context.crowdstrike.assessment.overall > 50 };' --shadow-mode enabled",
+          "security": "強制に切り替えると既存セッションが全て切れるため、業務時間外に行う。",
+          "factRef": "f-aws-cvpn-20"
+        },
+        {
+          "no": 10,
+          "title": "CRL を取り込み、設定ファイルを配布",
+          "detail": "CRL をエンドポイントへ取り込み、設定ファイルを書き出して端末へ配る (相互認証の証明書と鍵は端末ごとに追記)。",
+          "console": "クライアント VPN エンドポイント > 証明書失効リストをインポート / クライアント設定をダウンロード",
+          "cli": "aws ec2 import-client-vpn-client-certificate-revocation-list --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --certificate-revocation-list file://crl.pem ; aws ec2 export-client-vpn-client-configuration --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --output text",
+          "security": "設定ファイルの cipher / TLS 設定を書き換えない。クライアント鍵は端末から持ち出せない形で配る。",
+          "factRef": "f-aws-cvpn-26"
+        },
+        {
+          "no": 11,
+          "title": "接続の監視と強制切断",
+          "detail": "接続一覧を確認し、不審な接続は利用者名または接続 ID で切断する。AuthenticationFailures・CrlDaysToExpiry にアラームを設定する。",
+          "console": "クライアント VPN エンドポイント > 接続 > 接続を終了",
+          "cli": "aws ec2 describe-client-vpn-connections --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 ; aws ec2 terminate-client-vpn-connections --client-vpn-endpoint-id cvpn-endpoint-0123456789abcdef0 --username user@example.com",
+          "security": "SAML は単一ログアウト非対応のため、利用停止時は IdP の無効化に加えて接続も終了させる。",
+          "factRef": "f-aws-cvpn-12"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "パスワード漏えいによるなりすまし接続",
+          "impact": "第三者が社内システムへ入る",
+          "mitigations": [
+            "c1",
+            "c13",
+            "c12"
+          ]
+        },
+        {
+          "threat": "紛失・盗難端末や退職者の端末からの接続",
+          "impact": "端末に残った証明書や資格情報で入られる",
+          "mitigations": [
+            "c9",
+            "c1",
+            "c8"
+          ]
+        },
+        {
+          "threat": "マルウェア感染・管理外の端末からの接続",
+          "impact": "VPN 経由で社内へ感染が広がる",
+          "mitigations": [
+            "c4",
+            "c5",
+            "c11"
+          ]
+        },
+        {
+          "threat": "VPN 利用者の過剰な到達範囲",
+          "impact": "一般利用者が管理用サーバーや他部署システムへ届く",
+          "mitigations": [
+            "c2",
+            "c3"
+          ]
+        },
+        {
+          "threat": "トンネル外への通信漏れ・検査回避",
+          "impact": "社外通信が会社のセキュリティ検査を通らない",
+          "mitigations": [
+            "c6",
+            "c7"
+          ]
+        },
+        {
+          "threat": "不正接続の追跡不能",
+          "impact": "インシデント時に誰がいつ入ったか分からない",
+          "mitigations": [
+            "c12",
+            "c13"
+          ]
+        },
+        {
+          "threat": "弱い暗号設定・改変された設定ファイル",
+          "impact": "通信の盗聴や偽エンドポイントへの誘導",
+          "mitigations": [
+            "c10",
+            "c11"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "SAML 認証のエンドポイントには OpenVPN 系クライアント (iOS / Android を含む) で接続できない。AWS 提供クライアントは Windows・macOS・Ubuntu のみ。",
+          "factRef": "f-aws-cvpn-18"
+        },
+        {
+          "text": "デバイスポスチャは AWS 提供クライアント 6.2.0 以降が必要で、OpenVPN クライアントでは使えない。プロバイダー対応 OS は CrowdStrike (macOS・Windows)、Jamf (macOS)、JumpCloud (macOS・Windows・Ubuntu)。",
+          "factRef": "f-aws-cvpn-20"
+        },
+        {
+          "text": "TGW 直接アタッチは 1 エンドポイントでサブネット関連付けと混在できず、SG による認可が使えない。",
+          "factRef": "f-aws-cvpn-22"
+        },
+        {
+          "text": "認可ルールの上限は 2025-03-13 に 1 エンドポイントあたり 50 → 200 に引き上げられた。",
+          "factRef": "f-aws-cvpn-31"
+        },
+        {
+          "text": "最大セッション時間の選択肢は 8 / 10 / 12 / 24 時間で既定 24 時間。2025-01 から時間切れでの切断 (disconnect on session timeout) に対応した。",
+          "factRef": "f-aws-cvpn-24"
+        },
+        {
+          "text": "接続ハンドラーの Lambda は 30 秒でタイムアウトし変更できない。",
+          "factRef": "f-aws-cvpn-23"
+        },
+        {
+          "text": "利用者が所属できるグループは最大 200 で、201 個目以降は無視される。",
+          "factRef": "f-aws-cvpn-32"
+        },
+        {
+          "text": "AD 認証の MFA は AWS Managed Microsoft AD または AD Connector で MFA を有効にした場合のみ使える。",
+          "factRef": "f-aws-cvpn-09"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-cvpn-01",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html",
+          "anchor": "AWS Client VPN is a managed client-based VPN service that enables you to securely access your AWS resources and resources in your on-premises network.",
+          "ja": "Client VPN は AWS とオンプレの資源へ安全にアクセスするためのマネージドなクライアント型 VPN。"
+        },
+        {
+          "id": "f-aws-cvpn-02",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html",
+          "anchor": "For IPv4 traffic, source network address translation (SNAT) is applied, where the source IP address from the client CIDR range is translated to the Client VPN network interface IP address.",
+          "ja": "IPv4 ではクライアント IP が Client VPN ENI の IP へ SNAT される。"
+        },
+        {
+          "id": "f-aws-cvpn-04",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html",
+          "anchor": "By default, there are no authorization rules and you must configure authorization rules to enable users to access resources and networks.",
+          "ja": "既定では認可ルールが無く、ルールを作らないと誰もどこにも届かない。"
+        },
+        {
+          "id": "f-aws-cvpn-05",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/client-authentication.html",
+          "anchor": "If you use a combination of mutual authentication and user-based authentication, both methods must then be used to correctly authenticate in VPN.",
+          "ja": "相互認証と利用者認証を組み合わせると、両方の成功が必要になる。"
+        },
+        {
+          "id": "f-aws-cvpn-06",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/mutual.html",
+          "anchor": "A Client VPN endpoint supports 1024-bit and 2048-bit RSA key sizes only.",
+          "ja": "証明書の RSA 鍵長は 1024 / 2048 ビットのみ対応。"
+        },
+        {
+          "id": "f-aws-cvpn-07",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/mutual.html",
+          "anchor": "This enables you to revoke a specific client certificate if a user leaves your organization.",
+          "ja": "端末ごとに証明書を分ければ、退職者の証明書だけを失効できる。"
+        },
+        {
+          "id": "f-aws-cvpn-08",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/connection-logging.html",
+          "anchor": "Failed mutual authentication attempts are not logged.",
+          "ja": "相互認証の失敗は接続ログに記録されない。"
+        },
+        {
+          "id": "f-aws-cvpn-09",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/ad.html",
+          "anchor": "Client VPN supports multi-factor authentication (MFA) when it's enabled for AWS Managed Microsoft AD or AD Connector.",
+          "ja": "AD 認証は AWS Managed Microsoft AD / AD Connector で MFA を有効にすれば MFA に対応する。"
+        },
+        {
+          "id": "f-aws-cvpn-10",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/federated-authentication.html",
+          "anchor": "The SAML assertion and response must be signed.",
+          "ja": "SAML のアサーションと応答は署名が必須。"
+        },
+        {
+          "id": "f-aws-cvpn-11",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/federated-authentication.html",
+          "anchor": "we recommend that you use AWS CloudTrail to monitor updates that are made to the IAM SAML identity provider",
+          "ja": "IAM SAML プロバイダーの更新を CloudTrail で監視することが推奨されている。"
+        },
+        {
+          "id": "f-aws-cvpn-12",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/federated-authentication.html",
+          "anchor": "SAML single logout is not supported. Users can log out by disconnecting from the AWS provided client",
+          "ja": "SAML の単一ログアウトには対応せず、利用者はクライアントの切断でログアウトする。"
+        },
+        {
+          "id": "f-aws-cvpn-14",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/connect-aws-client-vpn-connect.html",
+          "anchor": "You can connect to a Client VPN endpoint using the AWS provided client, which is supported on Windows, macOS, and Ubuntu.",
+          "ja": "AWS 提供クライアントは Windows・macOS・Ubuntu に対応する。"
+        },
+        {
+          "id": "f-aws-cvpn-15",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/client-vpn-connect-windows.html",
+          "anchor": "Windows 11 (64-bit operating system, x64 processor)",
+          "ja": "Windows 版は Windows 11 (x64、または Arm64) が要件。"
+        },
+        {
+          "id": "f-aws-cvpn-16",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/client-vpn-connect-macos.html",
+          "anchor": "macOS Sonoma (14.0), Sequoia (15.0), Tahoe (26.0), or Golden Gate (27.0)",
+          "ja": "macOS 版は macOS 14 / 15 / 26 / 27 に対応する。"
+        },
+        {
+          "id": "f-aws-cvpn-17",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/client-vpn-connect-linux.html",
+          "anchor": "Ubuntu 22.04 LTS (AMD64), Ubuntu 24.04 LTS (AMD64 only), or Ubuntu 26.04 LTS (AMD64 only)",
+          "ja": "Linux 版は Ubuntu 22.04 / 24.04 / 26.04 の AMD64 のみ。"
+        },
+        {
+          "id": "f-aws-cvpn-18",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-user/android.html",
+          "anchor": "you cannot use the OpenVPN-based VPN client to connect to a Client VPN endpoint",
+          "ja": "SAML 認証のエンドポイントには OpenVPN 系クライアント (Android / iOS アプリを含む) で接続できない。"
+        },
+        {
+          "id": "f-aws-cvpn-19",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/client-authorization.html",
+          "anchor": "When you associate a subnet with a Client VPN endpoint, we automatically apply the VPC's default security group.",
+          "ja": "サブネットを関連付けると VPC の既定 SG が自動で適用される。"
+        },
+        {
+          "id": "f-aws-cvpn-20",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html",
+          "anchor": "Client VPN integrates with device trust providers (CrowdStrike, Jamf, and JumpCloud) and evaluates an authorization policy against each device's posture token when it connects and every 5 minutes throughout the session.",
+          "ja": "デバイスポスチャは CrowdStrike / Jamf / JumpCloud のトークンを接続時と接続中 5 分ごとに認可ポリシーで評価する。"
+        },
+        {
+          "id": "f-aws-cvpn-21",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/split-tunnel-vpn.html",
+          "anchor": "By default, when you have a Client VPN endpoint, all traffic from clients is routed over the Client VPN tunnel.",
+          "ja": "既定では端末の全通信が Client VPN のトンネルを通る (スプリットトンネルは無効)。"
+        },
+        {
+          "id": "f-aws-cvpn-22",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-tgw.html",
+          "anchor": "Security group-based authorization is not supported for Transit Gateway endpoints.",
+          "ja": "TGW 直接アタッチのエンドポイントでは SG による認可が使えない。"
+        },
+        {
+          "id": "f-aws-cvpn-23",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/connection-authorization.html",
+          "anchor": "It's invoked after device and user authentication, and before the authorization rules are evaluated.",
+          "ja": "接続ハンドラーの Lambda は認証の後、認可ルール評価の前に呼ばれる。"
+        },
+        {
+          "id": "f-aws-cvpn-24",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-working-max-duration.html",
+          "anchor": "By default, the maximum VPN session duration is 24 hours.",
+          "ja": "最大 VPN セッション時間の既定は 24 時間。"
+        },
+        {
+          "id": "f-aws-cvpn-25",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-working-cre.html",
+          "anchor": "Client Route Enforcement helps enforce administrator-defined routes on devices connected through the VPN.",
+          "ja": "クライアントルート強制で、管理者が定めた経路を接続端末に強制できる。"
+        },
+        {
+          "id": "f-aws-cvpn-26",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/security-best-practices.html",
+          "anchor": "Do not modify the cipher or TLS settings in the configuration file.",
+          "ja": "設定ファイルの cipher や TLS の設定を変更しない。"
+        },
+        {
+          "id": "f-aws-cvpn-27",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-self-service-portal.html",
+          "anchor": "In the portal, clients can download the Client VPN endpoint configuration file and they can download the latest version of the AWS provided client.",
+          "ja": "セルフサービスポータルでは設定ファイルと AWS 提供クライアントをダウンロードできる。"
+        },
+        {
+          "id": "f-aws-cvpn-28",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/connection-logging.html",
+          "anchor": "Connection logs are published to a CloudWatch Logs log group in your account.",
+          "ja": "接続ログは自アカウントの CloudWatch Logs ロググループに出力される。"
+        },
+        {
+          "id": "f-aws-cvpn-29",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/monitoring-cloudwatch.html",
+          "anchor": "Metrics are published to Amazon CloudWatch every five minutes.",
+          "ja": "Client VPN のメトリクスは 5 分ごとに CloudWatch へ発行される。"
+        },
+        {
+          "id": "f-aws-cvpn-30",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/monitoring-overview.html",
+          "anchor": "All Client VPN actions are logged by CloudTrail and are documented in the",
+          "ja": "Client VPN の全 API 操作は CloudTrail に記録される。"
+        },
+        {
+          "id": "f-aws-cvpn-31",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/WhatsNew.html",
+          "anchor": "Increased the Authorization rules per Client VPN endpoint quota from 50 to 200.",
+          "ja": "認可ルールの上限が 50 から 200 に引き上げられた (2025-03-13)。"
+        },
+        {
+          "id": "f-aws-cvpn-32",
+          "url": "https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/limits.html",
+          "anchor": "Users can belong to a maximum of 200 groups. We ignore any groups after the 200th group.",
+          "ja": "利用者のグループは最大 200 で、それ以降は無視される。"
+        }
+      ]
+    },
+    {
+      "id": "aws-verified-access",
+      "cloud": "AWS",
+      "name": "AWS Verified Access (ゼロトラストアクセス)",
+      "category": "ゼロトラスト(ZTNA)",
+      "summary": "VPN を使わず、アプリごとの Verified Access エンドポイントへインターネット越しに接続させ、要求のたびに利用者 ID (IAM Identity Center / OIDC) と端末状態 (Jamf・CrowdStrike・JumpCloud) を Cedar ポリシーで評価してから VPC 内のアプリへ通す。HTTP(S) アプリはブラウザで、SSH・RDP・DB などの非 HTTP (TCP) アプリは Connectivity Client で使う。",
+      "useCases": [
+        "社外・BYOD のブラウザから社内 Web アプリへ (アプリ単位で許可)",
+        "管理端末から EC2 の SSH / RDP や RDS へ VPN なしで (TCP エンドポイント + Connectivity Client)",
+        "端末が社給 PC・EDR 健全である場合だけ機密アプリへのアクセスを許可"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "ブラウザ (HTTP アプリ) / Connectivity Client Windows x64 (TCP アプリ)",
+          "note": "HTTP アプリはブラウザ。端末信頼を使う場合は Chrome / Firefox の拡張機能が要る (CrowdStrike は Native Messaging Host も)。TCP アプリの Connectivity Client は TPM 対応と WebView2 ランタイムが前提。",
+          "factRef": "f-aws-va-18"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "ブラウザ (HTTP アプリ) / Connectivity Client for Mac (Apple Silicon / Intel)",
+          "note": "端末信頼は Jamf・JumpCloud が macOS に対応。TCP アプリは Connectivity Client で使う。",
+          "factRef": "f-aws-va-30"
+        },
+        {
+          "device": "linux",
+          "support": "条件付き",
+          "client": "ブラウザ (HTTP アプリのみ)",
+          "note": "Connectivity Client の配布は Mac と Windows のみで、Linux から TCP アプリは使えない。端末信頼プロバイダーの対応 OS にも Linux の記載がない。HTTP アプリをブラウザで使う場合の Linux 対応についても公式記載は確認できず。",
+          "factRef": "f-aws-va-17"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "ブラウザ (HTTP アプリのみ)",
+          "note": "Connectivity Client が無いため TCP アプリは不可。端末信頼は Chrome / Firefox の拡張機能が前提。モバイルブラウザでの動作 (HTTP アプリ) は公式に記載がなく確認できず。",
+          "factRef": "f-aws-va-16"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "ブラウザ (HTTP アプリのみ)",
+          "note": "ios と同じ。TCP アプリ不可、モバイルブラウザでの動作は確認できず。",
+          "factRef": "f-aws-va-16"
+        },
+        {
+          "device": "browser",
+          "support": "可",
+          "client": "ブラウザのみ",
+          "note": "BYOD やシンクライアントでも HTTP(S) アプリは IdP でサインインして使える。端末状態を条件にする場合は Chrome / Firefox と拡張機能が必要。",
+          "factRef": "f-aws-va-10"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "ブラウザ / Connectivity Client",
+          "note": "エンドポイントはインターネット経由の公開 DNS 名で提供されるため、社内 LAN の端末もインターネットへ出られれば社外と同じ経路で使える。",
+          "factRef": "f-aws-va-22"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "要求ごとに利用者 ID (IdP サインイン) を評価する方式で、利用者のいない組込み機器は想定外。",
+          "factRef": "f-aws-va-02"
+        }
+      ],
+      "hops": [
+        {
+          "id": "i1",
+          "kind": "identity",
+          "name": "信頼プロバイダー (利用者: IAM Identity Center / OIDC、端末: Jamf・CrowdStrike・JumpCloud)",
+          "zone": "AWS",
+          "protocol": "OIDC (UserInfo エンドポイント・ID トークン) / 端末信頼データ (ブラウザ拡張機能経由)",
+          "detail": "インスタンスに利用者 ID の信頼プロバイダーを 1 つ、端末の信頼プロバイダーを複数付けられる。信頼データは Cedar の context.<ポリシー参照名> に入る。",
+          "security": [
+            "利用者 ID と端末状態を Cedar で評価",
+            "セッション時間の短縮"
+          ],
+          "logs": [
+            "CloudTrail (Verified Access API)"
+          ]
+        },
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "利用者端末 (ブラウザ / Connectivity Client)",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "HTTP アプリはブラウザで社内アプリのドメイン (CNAME で Verified Access エンドポイントへ) を開く。TCP アプリは Connectivity Client を起動して IdP でサインインし、Verified Access が払い出す DNS 名へ接続する。",
+          "security": [
+            "署名済みクライアントと信頼できる設定ファイル"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "HTTPS (TLS 1.2 以上) / Connectivity Client の暗号化トンネル (OAuth アクセストークンで確立)",
+          "detail": "端末から Verified Access までの通信は TLS 1.2 以上で暗号化される。",
+          "security": [
+            "TLS 1.2 以上での暗号化"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "edge",
+          "name": "Verified Access インスタンス (ポリシー評価 + AWS WAF)",
+          "zone": "AWS",
+          "protocol": "HTTPS 終端 / TCP フロー評価",
+          "detail": "要求ごとに信頼データを取り、グループのポリシーとエンドポイントのポリシーで評価する。ポリシーが無ければ全て拒否。HTTP アプリには WAF の Web ACL をインスタンスに関連付けて境界防御を足せる。",
+          "security": [
+            "既定拒否とグループ/エンドポイントのポリシー",
+            "利用者 ID と端末状態を Cedar で評価",
+            "AWS WAF の Web ACL"
+          ],
+          "logs": [
+            "Verified Access アクセスログ (OCSF)",
+            "AWS WAF ログ"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "Verified Access エンドポイント (ロードバランサー / ENI / ネットワーク CIDR / RDS)",
+          "zone": "AWS",
+          "protocol": "HTTP / HTTPS / TCP (エンドポイントで指定)",
+          "detail": "アプリごとのエンドポイント。VPC のサブネットに置かれ、エンドポイントの SG で出入りを制御する。認証済み利用者のクレームを署名付き JWT (ES384) のヘッダーでアプリへ渡す。",
+          "security": [
+            "アプリ SG はエンドポイント SG からのみ許可"
+          ],
+          "logs": [
+            "VPC フローログ"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "workload",
+          "name": "VPC 内のアプリ (内部 ALB/NLB・EC2・RDS)",
+          "zone": "AWS",
+          "protocol": "HTTP / HTTPS / SSH / RDP / DB など",
+          "detail": "内部ロードバランサーや EC2 の ENI、CIDR 内のサーバー、RDS へ届く。アプリは JWT の署名を検証して利用者を確かめられる。",
+          "security": [
+            "アプリ SG はエンドポイント SG からのみ許可",
+            "JWT 署名の検証"
+          ],
+          "logs": [
+            "VPC フローログ"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "アクセス制御",
+          "title": "既定拒否とグループ/エンドポイントのポリシー",
+          "detail": "ポリシーが無いグループ・エンドポイントへの要求は全て拒否される。似た要件のアプリをグループにまとめてグループポリシーを書き、機密アプリにはエンドポイントポリシーを追加する。permit が 1 つ以上当てはまり forbid が 1 つも当てはまらない場合だけ許可される。",
+          "level": "必須",
+          "setting": "create-verified-access-group --policy-document / modify-verified-access-endpoint-policy",
+          "threat": "アプリ単位で絞らない一括許可",
+          "factRef": "f-aws-va-09"
+        },
+        {
+          "id": "c2",
+          "layer": "ID・認証",
+          "title": "利用者 ID と端末状態を Cedar で評価",
+          "detail": "利用者の信頼プロバイダー (IAM Identity Center は Organizations インスタンスで同一リージョン、または OIDC) と端末の信頼プロバイダーを付け、Cedar で「特定グループ所属かつメール確認済み」「Jamf のリスク LOW」「CrowdStrike の評価スコア」などを組み合わせる。MFA は IdP 側で必須にする。",
+          "level": "必須",
+          "setting": "create-verified-access-trust-provider (user: iam-identity-center / oidc、device: jamf / crowdstrike / jumpcloud) と Cedar ポリシー",
+          "threat": "盗まれた資格情報・管理外端末からのアクセス",
+          "factRef": "f-aws-va-05"
+        },
+        {
+          "id": "c3",
+          "layer": "端末",
+          "title": "端末信頼の拡張機能を配布",
+          "detail": "端末状態をポリシーに使う場合、Chrome / Firefox の AWS Verified Access 拡張機能 (Jamf)、Native Messaging Host + 拡張機能 (CrowdStrike)、JumpCloud の拡張機能を端末に配る。",
+          "level": "推奨",
+          "setting": "MDM 等で拡張機能・Native Messaging Host を配布",
+          "threat": "端末状態を確認できずに許可してしまう",
+          "factRef": "f-aws-va-16"
+        },
+        {
+          "id": "c4",
+          "layer": "アクセス制御",
+          "title": "アプリ SG はエンドポイント SG からのみ許可",
+          "detail": "アプリの SG にエンドポイントの SG を送信元とするインバウンドを追加し、それ以外のインバウンドは削除する (公式推奨)。ロードバランサーは内部 (internal) にする。",
+          "level": "必須",
+          "setting": "アプリ SG のインバウンド (送信元 = Verified Access エンドポイント SG)",
+          "threat": "Verified Access を迂回した直接アクセス",
+          "factRef": "f-aws-va-14"
+        },
+        {
+          "id": "c5",
+          "layer": "ネットワーク",
+          "title": "AWS WAF の Web ACL",
+          "detail": "Verified Access インスタンスに WAF の Web ACL を関連付け、SQL インジェクション等の HTTP 攻撃を境界で止める。関連付け処理中はエンドポイントの状態が一時的に変わる。",
+          "level": "推奨",
+          "setting": "インスタンスの Integrations タブ > Associate Web ACL / wafv2 associate-web-acl",
+          "threat": "認証済み利用者や乗っ取られた端末からの Web 攻撃",
+          "factRef": "f-aws-va-21"
+        },
+        {
+          "id": "c6",
+          "layer": "監視・ログ",
+          "title": "アクセスログ (OCSF 1.0.0-rc.2 + 信頼コンテキスト)",
+          "detail": "インスタンスのログ設定で CloudWatch Logs / S3 / Firehose のいずれかへ出す。ログ版は既定が OCSF 0.1 で TCP エンドポイントでは使えないため ocsf-1.0.0-rc.2 にし、必要に応じて Include trust context を有効にする。",
+          "level": "必須",
+          "setting": "modify-verified-access-instance-logging-configuration --access-logs (LogVersion=ocsf-1.0.0-rc.2, IncludeTrustContext=true)",
+          "threat": "誰がどのアプリへ入ったか追跡できない",
+          "factRef": "f-aws-va-24"
+        },
+        {
+          "id": "c7",
+          "layer": "ID・認証",
+          "title": "セッション時間の短縮",
+          "detail": "2025-02-24 以降に作った OIDC 信頼プロバイダーの既定セッションは 1 日 (それ以前は 7 日)。リフレッシュトークンがあればその期限がセッション時間になるため、IdP 側のトークン有効期間を短めにする。古い信頼プロバイダーは作り直しを検討する。",
+          "level": "推奨",
+          "setting": "IdP のリフレッシュトークン有効期間 / 信頼プロバイダーの再作成",
+          "threat": "長すぎるセッションの乗っ取り",
+          "factRef": "f-aws-va-07"
+        },
+        {
+          "id": "c8",
+          "layer": "端末",
+          "title": "署名済みクライアントと信頼できる設定ファイル",
+          "detail": "Connectivity Client は署名済みのインストーラーだけを使い、設定ファイル (ClientConfig- で始まる名前) は管理者が配布したもの以外を使わない。設定ファイルは root (macOS) / Admin (Windows) の所有にする。離席時はサインアウトする。",
+          "level": "推奨",
+          "setting": "Connectivity Client の配布手順・設定ファイルの所有者",
+          "threat": "偽の設定ファイルによるフィッシングサイトへの誘導",
+          "factRef": "f-aws-va-19"
+        },
+        {
+          "id": "c9",
+          "layer": "暗号化",
+          "title": "TLS 1.2 以上での暗号化",
+          "detail": "端末からエンドポイントまでは TLS 1.2 以上で暗号化される。HTTPS アプリのドメインには CN が一致する公開証明書 (ACM) を使う。FIPS が必要な場合は FIPS 有効のインスタンスを作る (対応リージョン限定、既存環境は作り直し)。",
+          "level": "必須",
+          "setting": "エンドポイントの Domain certificate ARN / create-verified-access-instance --fips-enabled",
+          "threat": "通信の盗聴",
+          "factRef": "f-aws-va-22"
+        },
+        {
+          "id": "c10",
+          "layer": "ID・認証",
+          "title": "JWT 署名の検証",
+          "detail": "Verified Access は利用者のクレームを ES384 署名の JWT でアプリへ渡す。アプリは署名を検証し、sub クレームで利用者を識別する。",
+          "level": "推奨",
+          "setting": "アプリ側の JWT 検証 (公開鍵で署名確認)",
+          "threat": "ヘッダー偽装によるなりすまし",
+          "factRef": "f-aws-va-23"
+        },
+        {
+          "id": "c11",
+          "layer": "監視・ログ",
+          "title": "設定変更の CloudTrail 監査",
+          "detail": "インスタンス・信頼プロバイダー・グループ・エンドポイント・ポリシーの変更は管理イベントとして CloudTrail に残る。ポリシー変更を検知して通知する。",
+          "level": "必須",
+          "setting": "CloudTrail 証跡",
+          "threat": "ポリシーの無断緩和",
+          "factRef": "f-aws-va-25"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "Verified Access アクセスログ (OCSF)",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h3",
+          "records": "OCSF の Access Activity。activity_name (Access Grant / Deny)、actor (authorizations.decision、idp、user の email_addr・name・uid)、device (ip)、http_request (http_method、url)、http_response (code)、src_endpoint (ip、port)、proxy、status、time。Include trust context を有効にすると data に信頼データ (OIDC クレーム、端末情報) が入る。",
+          "answers": [
+            "誰が・いつ・どの端末 IP からどのアプリへアクセスしたか",
+            "許可/拒否とその判定",
+            "拒否時の利用者・端末の状態"
+          ],
+          "enable": "インスタンスのログ設定で出力先を有効にする。ログ版を ocsf-1.0.0-rc.2 にすると信頼コンテキストを含められる。",
+          "defaultOn": false,
+          "retention": "出力先 (CloudWatch Logs のロググループ、S3 のライフサイクル等) の設定に従う。ログを無効にしても出力済みのデータは残る。",
+          "factRef": "f-aws-va-24"
+        },
+        {
+          "id": "l2",
+          "name": "AWS WAF ログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h3",
+          "records": "WAF が要求を受けた時刻、要求の詳細、一致したルール。",
+          "answers": [
+            "どの要求が WAF のどのルールで止められたか"
+          ],
+          "enable": "Web ACL のログ設定を有効にする。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-va-26"
+        },
+        {
+          "id": "l3",
+          "name": "VPC フローログ",
+          "service": "CloudWatch Logs / S3 / Data Firehose",
+          "hop": "h4",
+          "records": "エンドポイント ENI とアプリ間の 5 タプル・ACCEPT/REJECT。",
+          "answers": [
+            "Verified Access を迂回した通信が無いか",
+            "アプリ SG で拒否された通信"
+          ],
+          "enable": "アプリの VPC・サブネットに create-flow-logs を作成する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-aws-va-27"
+        },
+        {
+          "id": "l4",
+          "name": "CloudTrail (Verified Access API)",
+          "service": "AWS CloudTrail",
+          "hop": "i1",
+          "records": "CreateVerifiedAccessInstance などの管理操作と、誰が (userIdentity)・いつ・どこから実行したか。",
+          "answers": [
+            "誰がポリシーや信頼プロバイダーを変えたか"
+          ],
+          "enable": "イベント履歴は既定で有効。継続記録には証跡を作成する。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡は配信先 S3 の保持設定に従う。",
+          "factRef": "f-aws-va-25"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "利用者の信頼プロバイダーを作成",
+          "detail": "IAM Identity Center (Organizations インスタンス・同一リージョン) か OIDC (Issuer、各エンドポイント、Client ID/Secret、Scope) を登録する。ポリシー参照名 (例 idc) が Cedar の context キーになる。",
+          "console": "VPC コンソール > Verified Access 信頼プロバイダー > 作成 (User trust provider)",
+          "cli": "aws ec2 create-verified-access-trust-provider --trust-provider-type user --user-trust-provider-type iam-identity-center --policy-reference-name idc",
+          "security": "IdP 側で MFA を必須にする。OIDC はリフレッシュトークンを使うなら offline_access スコープを付ける。",
+          "factRef": "f-aws-va-06"
+        },
+        {
+          "no": 2,
+          "title": "(任意) 端末の信頼プロバイダーを作成",
+          "detail": "Jamf・CrowdStrike・JumpCloud のいずれかとテナント ID を登録する。",
+          "console": "Verified Access 信頼プロバイダー > 作成 (Device identity)",
+          "cli": "aws ec2 create-verified-access-trust-provider --trust-provider-type device --device-trust-provider-type crowdstrike --device-options TenantId=<テナントID> --policy-reference-name cs",
+          "security": "端末側に拡張機能 (CrowdStrike は Native Messaging Host も) を配る。",
+          "factRef": "f-aws-va-16"
+        },
+        {
+          "no": 3,
+          "title": "Verified Access インスタンスを作成し信頼プロバイダーを付ける",
+          "detail": "インスタンスを作り、利用者と端末の信頼プロバイダーを付ける。FIPS が必要なら作成時に有効にする。",
+          "console": "Verified Access インスタンス > 作成 / 操作 > 信頼プロバイダーをアタッチ",
+          "cli": "aws ec2 create-verified-access-instance --description prod ; aws ec2 attach-verified-access-trust-provider --verified-access-instance-id vai-0123456789abcdef0 --verified-access-trust-provider-id vatp-0123456789abcdef0",
+          "security": "FIPS は後から有効にできず、作り直しが必要。",
+          "factRef": "f-aws-va-03"
+        },
+        {
+          "no": 4,
+          "title": "アクセスログを有効化",
+          "detail": "ログ版を ocsf-1.0.0-rc.2 にし、信頼コンテキストを含めて CloudWatch Logs へ出す。",
+          "console": "Verified Access インスタンス > ログ設定 > 変更",
+          "cli": "aws ec2 modify-verified-access-instance-logging-configuration --verified-access-instance-id vai-0123456789abcdef0 --access-logs CloudWatchLogs={Enabled=true,LogGroup=/aws/verifiedaccess/prod},LogVersion=ocsf-1.0.0-rc.2,IncludeTrustContext=true",
+          "security": "信頼コンテキストには利用者情報が含まれるため、ログの閲覧権限を絞る。",
+          "factRef": "f-aws-va-24"
+        },
+        {
+          "no": 5,
+          "title": "AWS WAF の Web ACL を関連付け",
+          "detail": "作成済みの Web ACL をインスタンスに関連付ける。",
+          "console": "Verified Access インスタンス > Integrations > Associate Web ACL",
+          "cli": "aws wafv2 associate-web-acl --web-acl-arn arn:aws:wafv2:ap-northeast-1:123456789012:regional/webacl/va-acl/<ID> --resource-arn arn:aws:ec2:ap-northeast-1:123456789012:verified-access-instance/vai-0123456789abcdef0",
+          "security": "WAF ログも有効にする。",
+          "factRef": "f-aws-va-21"
+        },
+        {
+          "no": 6,
+          "title": "グループをポリシー付きで作成",
+          "detail": "似た要件のアプリ用にグループを作り、Cedar のグループポリシーを付ける。",
+          "console": "Verified Access グループ > 作成 (Policy definition)",
+          "cli": "aws ec2 create-verified-access-group --verified-access-instance-id vai-0123456789abcdef0 --policy-document file://group-policy.cedar",
+          "security": "ポリシーが無いと全拒否になるが、緩いポリシーで全許可にしない。",
+          "factRef": "f-aws-va-04"
+        },
+        {
+          "no": 7,
+          "title": "アプリドメインの公開証明書を用意",
+          "detail": "利用者が使うアプリのドメイン名で ACM に公開証明書を発行する。",
+          "console": "AWS Certificate Manager > 証明書をリクエスト",
+          "cli": "aws acm request-certificate --domain-name app.example.com --validation-method DNS",
+          "security": "証明書の CN はアプリドメインと一致させる。",
+          "factRef": "f-aws-va-13"
+        },
+        {
+          "no": 8,
+          "title": "エンドポイントを作成 (HTTP は内部 ALB、TCP は CIDR など)",
+          "detail": "HTTP(S) アプリは内部 ALB/NLB を指すロードバランサーエンドポイント、SSH 等は TCP のネットワーク CIDR エンドポイントを作る。エンドポイント専用 SG を指定する。",
+          "console": "Verified Access エンドポイント > 作成",
+          "cli": "aws ec2 create-verified-access-endpoint --verified-access-group-id vagr-0123456789abcdef0 --endpoint-type load-balancer --attachment-type vpc --domain-certificate-arn arn:aws:acm:ap-northeast-1:123456789012:certificate/app-example --application-domain app.example.com --endpoint-domain-prefix app --security-group-ids sg-0ccccccccccccccccc --load-balancer-options Protocol=https,Port=443,LoadBalancerArn=arn:aws:elasticloadbalancing:ap-northeast-1:123456789012:loadbalancer/app/internal-app/<ID>,SubnetIds=subnet-0aaaaaaaaaaaaaaaa,subnet-0bbbbbbbbbbbbbbbb",
+          "security": "ロードバランサーは内部 (internal) にし、インターネットから直接届かないようにする。",
+          "factRef": "f-aws-va-13"
+        },
+        {
+          "no": 9,
+          "title": "アプリ SG をエンドポイント SG からのみに",
+          "detail": "アプリ (ALB/EC2) の SG にエンドポイント SG からのインバウンドを足し、他のインバウンドを消す。",
+          "console": "VPC コンソール > セキュリティグループ > インバウンドルールを編集",
+          "cli": "aws ec2 authorize-security-group-ingress --group-id sg-0ddddddddddddddddd --protocol tcp --port 443 --source-group sg-0ccccccccccccccccc",
+          "security": "既存の広い許可ルールが残っていると迂回できるため必ず削除する。",
+          "factRef": "f-aws-va-14"
+        },
+        {
+          "no": 10,
+          "title": "DNS に CNAME を作成し動作確認",
+          "detail": "アプリドメインを Verified Access エンドポイントのドメインへ向ける CNAME を作り、ブラウザで開いて拒否→ポリシー追加後に許可されることを確かめる。",
+          "console": "DNS プロバイダー (Route 53 など) で CNAME を作成",
+          "cli": "",
+          "security": "既定は全拒否のため、まず拒否されることを確かめてから許可ポリシーを足す。",
+          "factRef": "f-aws-va-20"
+        },
+        {
+          "no": 11,
+          "title": "(TCP アプリ) Connectivity Client の設定を配布",
+          "detail": "インスタンスのクライアント設定を書き出し、ClientConfig- で始まる名前で端末の所定フォルダーへ配る。端末は署名済みインストーラーで Connectivity Client を入れ、IPv6 スタックを有効にしておく。",
+          "console": "Verified Access インスタンス > 操作 > Export client configuration file",
+          "cli": "aws ec2 export-verified-access-instance-client-configuration --verified-access-instance-id vai-0123456789abcdef0",
+          "security": "設定ファイルは管理者が配布したものだけを使わせ、root / Admin 所有にする。",
+          "factRef": "f-aws-va-19"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "盗まれた資格情報によるアプリへのアクセス",
+          "impact": "社内アプリのデータが閲覧・変更される",
+          "mitigations": [
+            "c2",
+            "c7",
+            "c6"
+          ]
+        },
+        {
+          "threat": "管理外・感染端末からのアクセス",
+          "impact": "端末経由で情報が持ち出される",
+          "mitigations": [
+            "c2",
+            "c3"
+          ]
+        },
+        {
+          "threat": "Verified Access を迂回した直接アクセス",
+          "impact": "ポリシー評価とログが効かない",
+          "mitigations": [
+            "c4",
+            "c1"
+          ]
+        },
+        {
+          "threat": "Web アプリへの攻撃 (インジェクション等)",
+          "impact": "アプリの脆弱性を突かれる",
+          "mitigations": [
+            "c5"
+          ]
+        },
+        {
+          "threat": "偽の設定ファイル・クライアントによるフィッシング",
+          "impact": "資格情報が盗まれる",
+          "mitigations": [
+            "c8",
+            "c9"
+          ]
+        },
+        {
+          "threat": "ポリシーの無断緩和・追跡不能",
+          "impact": "誰でも入れる状態に気付かない",
+          "mitigations": [
+            "c11",
+            "c6",
+            "c10"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "非 HTTP (TCP) アプリへのアクセスは 2025-02-05 に一般提供。TCP アプリは Connectivity Client (Mac / Windows x64 のみ) が必要。",
+          "factRef": "f-aws-va-12"
+        },
+        {
+          "text": "OCSF 0.1 (既定のログ版) は TCP エンドポイントで使えない。信頼コンテキストを含めるにも ocsf-1.0.0-rc.2 が必要。",
+          "factRef": "f-aws-va-15"
+        },
+        {
+          "text": "2025-02-24 以降に作成した OIDC 信頼プロバイダーは既定セッション 1 日・ID トークンのクレームを additional_user_context に含める。それ以前のものは既定 7 日で、ID トークンを使わない。",
+          "factRef": "f-aws-va-07"
+        },
+        {
+          "text": "ロードバランサーエンドポイントは IPv4 のみで、内部 ALB / NLB に限る。",
+          "factRef": "f-aws-va-13"
+        },
+        {
+          "text": "HTTP の接続アイドルタイムアウトは 60 秒で、超えると 504 になる。",
+          "factRef": "f-aws-va-28"
+        },
+        {
+          "text": "端末の信頼データ取得に使えるブラウザは Google Chrome と Mozilla Firefox のみ。",
+          "factRef": "f-aws-va-16"
+        },
+        {
+          "text": "FIPS 対応は一部の米国・カナダ・GovCloud リージョンのみ (東京・大阪は記載なし)。既存環境の FIPS 化は作り直し。",
+          "factRef": "f-aws-va-29"
+        },
+        {
+          "text": "ポリシーは Cedar で書き、グループのポリシーはグループ内の全エンドポイントに継承される。エンドポイントの種類はロードバランサー・ENI・ネットワーク CIDR・RDS。",
+          "factRef": "f-aws-va-08"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-va-01",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/what-is-verified-access.html",
+          "anchor": "With AWS Verified Access, you can provide secure access to your applications without requiring the use of a virtual private network (VPN).",
+          "ja": "Verified Access は VPN なしでアプリへの安全なアクセスを提供する。"
+        },
+        {
+          "id": "f-aws-va-02",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html",
+          "anchor": "All application requests are denied by default, until a policy is defined.",
+          "ja": "ポリシーを定義するまで全ての要求が既定で拒否される。"
+        },
+        {
+          "id": "f-aws-va-03",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html",
+          "anchor": "You can attach a single identity trust provider and multiple device trust providers to each Verified Access instance.",
+          "ja": "インスタンスには利用者 ID の信頼プロバイダー 1 つと端末の信頼プロバイダー複数を付けられる。"
+        },
+        {
+          "id": "f-aws-va-04",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/how-it-works.html",
+          "anchor": "You create a group access policy for each Verified Access group, which is inherited by all endpoints in the group.",
+          "ja": "グループのポリシーはグループ内の全エンドポイントに継承される。"
+        },
+        {
+          "id": "f-aws-va-05",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/user-trust.html",
+          "anchor": "You can choose to use either AWS IAM Identity Center or an OpenID Connect-compatible user-identity trust provider.",
+          "ja": "利用者の信頼プロバイダーは IAM Identity Center か OIDC 互換プロバイダー。"
+        },
+        {
+          "id": "f-aws-va-06",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/user-trust.html",
+          "anchor": "Your IAM Identity Center instance must be an AWS Organizations instance.",
+          "ja": "IAM Identity Center は Organizations インスタンスである必要がある。"
+        },
+        {
+          "id": "f-aws-va-07",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/user-trust.html",
+          "anchor": "With trust providers created as of February 24, 2025, the default session duration is one day.",
+          "ja": "2025-02-24 以降に作成した信頼プロバイダーの既定セッションは 1 日。"
+        },
+        {
+          "id": "f-aws-va-08",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/auth-policies.html",
+          "anchor": "They are written in Cedar, an AWS policy language.",
+          "ja": "Verified Access のポリシーは Cedar で書く。"
+        },
+        {
+          "id": "f-aws-va-09",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/auth-policies-policy-eval.html",
+          "anchor": "In order for a policy document to allow access, at least one permit policy in the document must apply and no forbid policies can apply.",
+          "ja": "許可されるのは permit が 1 つ以上当てはまり forbid が 1 つも当てはまらない場合だけ。"
+        },
+        {
+          "id": "f-aws-va-10",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/what-is-verified-access.html",
+          "anchor": "Verified Access evaluates each application access request in real time.",
+          "ja": "アプリへの要求ごとにリアルタイムで評価する。"
+        },
+        {
+          "id": "f-aws-va-11",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-endpoints.html",
+          "anchor": "Network CIDR – Application requests are sent to the specified CIDR block.",
+          "ja": "ネットワーク CIDR エンドポイントは指定 CIDR へ要求を送る (他にロードバランサー・ENI・RDS)。"
+        },
+        {
+          "id": "f-aws-va-12",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/doc-history.html",
+          "anchor": "Release of access to resources over non-HTTP protocols.",
+          "ja": "非 HTTP プロトコルのリソースへのアクセスが正式リリースされた (2025-02-05)。"
+        },
+        {
+          "id": "f-aws-va-13",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/create-load-balancer-endpoint.html",
+          "anchor": "The load balancer must be either an Application Load Balancer or a Network Load Balancer, and it must be an internal load balancer.",
+          "ja": "ロードバランサーは ALB か NLB で、内部ロードバランサーである必要がある。"
+        },
+        {
+          "id": "f-aws-va-14",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/configure-endpoint-security-group.html",
+          "anchor": "We recommend that you remove any additional inbound rules, so that your application receives traffic only from your Verified Access endpoint.",
+          "ja": "アプリが Verified Access エンドポイントからの通信だけを受けるよう、他のインバウンドルールを削除することが推奨される。"
+        },
+        {
+          "id": "f-aws-va-15",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/logging-versions.html",
+          "anchor": "Note that you can't use OCSF version 0.1 if the Verified Access endpoint uses the TCP protocol.",
+          "ja": "TCP エンドポイントでは OCSF 0.1 を使えない。"
+        },
+        {
+          "id": "f-aws-va-16",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/trust-data-third-party-trust.html",
+          "anchor": "Verified Access currently supports Google Chrome and Mozilla Firefox browsers.",
+          "ja": "端末信頼データの取得は Chrome と Firefox のブラウザに対応する。"
+        },
+        {
+          "id": "f-aws-va-17",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/connectivity-client.html",
+          "anchor": "AWS Verified Access provides the Connectivity Client so that you can enable connectivity between user devices and non-HTTP applications.",
+          "ja": "非 HTTP アプリへの接続には Connectivity Client を使う (配布は Mac と Windows x64)。"
+        },
+        {
+          "id": "f-aws-va-18",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/connectivity-client.html",
+          "anchor": "Connectivity Client for Windows with x64 version 1.1.0",
+          "ja": "Windows 版 Connectivity Client は x64 向けが提供されている。"
+        },
+        {
+          "id": "f-aws-va-19",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/connectivity-client.html",
+          "anchor": "Users should not use a configuration unless it is a trusted configuration provided by an IT admin.",
+          "ja": "利用者は IT 管理者が配布した信頼できる設定ファイル以外を使わない。"
+        },
+        {
+          "id": "f-aws-va-20",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/getting-started.html",
+          "anchor": "The default behavior of Verified Access is to deny all requests.",
+          "ja": "Verified Access の既定動作は全要求の拒否。"
+        },
+        {
+          "id": "f-aws-va-21",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/waf-integration.html",
+          "anchor": "You can integrate AWS WAF with Verified Access by associating an AWS WAF web access control list (ACL) with a Verified Access instance.",
+          "ja": "WAF の Web ACL をインスタンスに関連付けて連携する。"
+        },
+        {
+          "id": "f-aws-va-22",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/data-protection.html",
+          "anchor": "Verified Access encrypts all data in transit from end users to Verified Access endpoints over the Internet using Transport Layer Security (TLS) 1.2 or later.",
+          "ja": "利用者からエンドポイントまでのインターネット上の通信は TLS 1.2 以上で暗号化される。"
+        },
+        {
+          "id": "f-aws-va-23",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/user-claims-passing.html",
+          "anchor": "Verified Access uses ES384 (ECDSA signature algorithm using SHA-384 hash algorithm) to generate the JWT signature.",
+          "ja": "アプリへ渡す JWT は ES384 で署名される。"
+        },
+        {
+          "id": "f-aws-va-24",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/access-logs.html",
+          "anchor": "Verified Access supports the Open Cybersecurity Schema Framework (OCSF) logging format.",
+          "ja": "アクセスログは OCSF 形式で、CloudWatch Logs・S3・Firehose へ出せる。"
+        },
+        {
+          "id": "f-aws-va-25",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/logging-using-cloudtrail.html",
+          "anchor": "CloudTrail captures API calls for Verified Access as events.",
+          "ja": "CloudTrail は Verified Access の API 呼び出しをイベントとして記録する。"
+        },
+        {
+          "id": "f-aws-va-26",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/logging.html",
+          "anchor": "You can enable logging to get detailed information about traffic that is analyzed by your web ACL.",
+          "ja": "WAF のログで Web ACL が分析した通信の詳細を得られる。"
+        },
+        {
+          "id": "f-aws-va-27",
+          "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "anchor": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC.",
+          "ja": "VPC フローログで ENI を出入りする IP 通信を記録できる。"
+        },
+        {
+          "id": "f-aws-va-28",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/verified-access-quotas.html",
+          "anchor": "If an application takes longer than 60 seconds to respond to an HTTP request, the client receives an HTTP 504 gateway timeout error.",
+          "ja": "アプリの応答が 60 秒を超えると利用者に 504 が返る。"
+        },
+        {
+          "id": "f-aws-va-29",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/fips-compliance.html",
+          "anchor": "AWS Verified Access provides the option to configure your environment to adhere to FIPS Publication 140-2.",
+          "ja": "FIPS 140-2 に沿う構成を選べる (対応リージョン限定)。"
+        },
+        {
+          "id": "f-aws-va-30",
+          "url": "https://docs.aws.amazon.com/verified-access/latest/ug/trust-data-third-party-trust.html",
+          "anchor": "We currently support three device trust providers: Jamf (which supports macOS devices), CrowdStrike (which supports Windows 11 and Windows 10 devices), and JumpCloud (which supports both Windows and MacOS).",
+          "ja": "端末信頼プロバイダーは Jamf (macOS)、CrowdStrike (Windows 11/10)、JumpCloud (Windows・macOS)。"
+        }
+      ]
+    }
+  ],
+  "platformLogs": [],
+  "platformControls": [],
+  "facts": [],
+  "notes": [
+    "AWS CLI リファレンス (docs.aws.amazon.com/cli/latest/reference/...) は .md 版が 404 で、アプリの取得規則 (.html→.md) では本文を取れないため facts には入れなかった。buildSteps のサブコマンドとオプション名は全て CLI リファレンス HTML 版の Synopsis で存在を確認した (2026-10-24)。",
+    "Client VPN の TGW 直接アタッチは、管理者ガイドの例が --transit-gateway-id を使う一方、CLI リファレンスの create-client-vpn-endpoint には --transit-gateway-id が無く --transit-gateway-configuration (TransitGatewayId / AvailabilityZones) がある。食い違いのため buildSteps では CLI リファレンス側の名前だけを書いた。",
+    "Site-to-Site VPN のトンネルオプション詳細ページ (VPNTunnels.html) は現行版では帯域オプションしか載っておらず、指定可能な値は EC2 API リファレンス (VpnTunnelOptionsSpecification) で確認した。IKE バージョン・暗号を未指定にしたときに受け入れられる値の一覧は公式に明示されたものを確認できず。",
+    "Direct Connect と Client VPN の CloudWatch メトリクスの保持期間は各サービスのページに記載がなく確認できず (Site-to-Site VPN は 15 か月と明記)。",
+    "Verified Access の iOS / Android ブラウザ、Linux での利用可否は公式記載を確認できず、devices は「条件付き」とし note に「確認できず」と残した。Connectivity Client の対応 OS バージョン (Windows 10/11 等) も記載なし。",
+    "Client VPN のデバイスポスチャ (CrowdStrike / Jamf / JumpCloud + Cedar) と TGW 直接アタッチは機能ページにあるが、ドキュメント履歴 (WhatsNew) に掲載がなく提供開始日は確認できず。",
+    "4 サービスとも、確認したユーザーガイド・ドキュメント履歴に提供終了や新規受付停止の告知は見当たらなかった。2025〜2026 年の変更として拾ったのは、Client VPN の認可ルール上限 200 (2025-03-13)・時間切れ切断 (2025-01-13)・クライアントルート強制 (2025-04-20)・IPv6 (2025-08-25)、Verified Access の非 HTTP 対応 GA (2025-02-05)・OIDC の既定セッション 1 日 (2025-02-24 以降作成分)、Site-to-Site VPN の Security Rebase (PSK の Secrets Manager 保管)。",
+    "Site-to-Site VPN Concentrator (多拠点の安価収容、トンネル帯域最大 100 Mbps) と Cloud WAN 接続はクォータ表と作成画面で存在を確認したが、本データでは扱っていない。",
+    "Client VPN でサブネット関連付け時に VPC への経路が自動で入るかは今回取得したページで確かめていないため、buildSteps は「VPC 以外へのルート追加」だけを書いた。",
+    "料金は記載していない。platformLogs / platformControls はこのグループへの割り当てが無いため空。"
+  ]
+}

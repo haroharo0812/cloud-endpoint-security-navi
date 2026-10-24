@@ -1,0 +1,4173 @@
+{
+  "group": "aws-b",
+  "patterns": [
+    {
+      "id": "aws-workspaces",
+      "cloud": "AWS",
+      "name": "Amazon WorkSpaces Personal (仮想デスクトップ)",
+      "category": "仮想デスクトップ",
+      "summary": "利用者端末の WorkSpaces クライアントまたはブラウザ (Web Access) から、インターネット経由で WorkSpaces のストリーミング ゲートウェイへ DCV または PCoIP で接続し、VPC 内にある個人専用の仮想デスクトップ (WorkSpace) を操作する。業務データは WorkSpace 側に残り、端末には画面だけが届く。入口は IP アクセスコントロールグループ・デバイス種別の許可/拒否・信頼済みデバイス証明書・RADIUS MFA / SAML 2.0 で絞る。PCoIP は 2027-10-31 にサポート終了するため、新規設計は DCV を前提にする。",
+      "useCases": [
+        "在宅勤務・社外から、データを端末に残さずに社内業務システムを使う",
+        "私物端末 (BYOD) やブラウザだけの端末から、業務デスクトップへ限定的に入る",
+        "委託先・派遣社員に、コピー・ファイル転送・印刷を制限した作業環境を渡す"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "WorkSpaces Windows クライアント",
+          "note": "Microsoft がサポートする Windows 11 が必要。DCV / PCoIP の両方に対応。信頼済みデバイス (証明書) と SAML 2.0 (5.1.0.3029 以降) に対応する。",
+          "factRef": "f-aws-ws-44"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "WorkSpaces macOS クライアント",
+          "note": "macOS 14 は DCV・PCoIP、macOS 15 / 26 は DCV のみ。信頼済みデバイス (キーチェーンの証明書) と SAML 2.0 に対応する。",
+          "factRef": "f-aws-ws-46"
+        },
+        {
+          "device": "linux",
+          "support": "可",
+          "client": "WorkSpaces Linux クライアント (Ubuntu 22.04 / 24.04)",
+          "note": "信頼済みデバイス (証明書) による端末制限は Linux クライアントでは使えない。SAML 2.0 は Ubuntu 22.04 版 2024.1 以降。プロトコル対応はページにより記載が異なる (notes 参照)。",
+          "factRef": "f-aws-ws-21"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "iPad クライアント (PCoIP のみ) / DCV は Web Access・PWA (Safari・Chrome)",
+          "note": "iPad ネイティブクライアントは PCoIP 専用で DCV 非対応。PCoIP は 2027-10-31 で終了するため、DCV の WorkSpace には Web Access (タブレット向け対応あり) を使う。iPad クライアントは信頼済みデバイス非対応。iPhone は PWA の対応表に iOS (Chrome・Safari) として載る。",
+          "factRef": "f-aws-ws-02"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "Android / Chromebook クライアント (PCoIP のみ) / DCV は Web Access・PWA (Chrome)",
+          "note": "ネイティブクライアントは PCoIP のみ。DCV の WorkSpace には Web Access を使う。信頼済みデバイスは Android クライアントで対応 (証明書を端末の資格情報に導入)。",
+          "factRef": "f-aws-ws-03"
+        },
+        {
+          "device": "browser",
+          "support": "条件付き",
+          "client": "WorkSpaces Web Access (DCV)",
+          "note": "管理者が Web Access を有効化する必要がある。PCoIP の Web Access は 2025-11-07 以降新規利用不可。SAML は DCV の Web Access で可 (PCoIP では不可)。画面キャプチャ防止は Web Access 非対応。",
+          "factRef": "f-aws-ws-07"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "社内 LAN の端末 (上記クライアント)",
+          "note": "インターネット経由が基本。ストリーミング用 VPC エンドポイント (DCV のみ) を使えば Direct Connect / VPN 経由でストリーミングを自社網内に閉じられるが、認証用の 443 はインターネット到達が必要。",
+          "factRef": "f-aws-ws-47"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "人が操作する仮想デスクトップの方式で、センサー等の組込み機器は想定外。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "利用者端末 (WorkSpaces クライアント / ブラウザ)",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "登録コードでディレクトリを特定し、サインインする。信頼済みデバイスを有効にした場合はクライアントが端末の証明書を検証し、検証できない端末からのログイン・再接続を止める。",
+          "security": [
+            "信頼済みデバイス (証明書) による端末制限",
+            "画面キャプチャ防止 (DCV)"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "TCP/UDP 443 (登録・認証・更新)、DCV: TCP/UDP 4195 (UDP は QUIC 優先)、PCoIP: TCP/UDP 4172",
+          "detail": "端末側 FW・プロキシで AWS の IP 範囲 (AMAZON サブセット等) への 443 と、ゲートウェイへの 4195 / 4172 を許可する。PCoIP の UDP 4172 はプロキシも TLS 復号検査も使えない。DCV の 4195 は TLS 復号検査非対応。",
+          "security": [
+            "IP アクセスコントロールグループ"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "identity",
+          "name": "ディレクトリ (AD Connector / AWS Managed Microsoft AD) と RADIUS・SAML IdP",
+          "zone": "AWS",
+          "protocol": "RADIUS UDP 1812 (ディレクトリ → RADIUS サーバー)、SAML 2.0 (IdP 起点 SSO)",
+          "detail": "AD 資格情報に加えて RADIUS の OTP を要求するか、SAML 2.0 IdP で認証させる。ログイン成功時にクライアントが WorkSpaces Access イベントを送る。",
+          "security": [
+            "RADIUS による多要素認証 (MFA)",
+            "SAML 2.0 連携 (フォールバック無効)"
+          ],
+          "logs": [
+            "WorkSpaces Access イベント"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "WorkSpaces ストリーミング ゲートウェイ (DCV / PCoIP)",
+          "zone": "AWS",
+          "protocol": "DCV: TLS 1.2 / PCoIP: TLS 1.2 + AES (既定 128 ビット)",
+          "detail": "ディレクトリに関連付けた IP アクセスコントロールグループとデバイス種別の許可設定で、新しいストリーミング接続を判定する。VPC エンドポイントを使う場合は利用者 VPC 内のエンドポイント経由になる (DCV のみ)。",
+          "security": [
+            "デバイス種別ごとの許可・拒否",
+            "IP アクセスコントロールグループ",
+            "ストリーミング通信の暗号化設定",
+            "ストリーミング用 VPC エンドポイント (DCV)"
+          ],
+          "logs": [
+            "WorkSpaces CloudWatch メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "workload",
+          "name": "WorkSpace (仮想デスクトップ)",
+          "zone": "AWS",
+          "protocol": "管理 NIC eth0 (AWS 管理網: PCoIP 4172、DCV 8201-8250 / UDP 8220、管理 8200 など)",
+          "detail": "管理 NIC (eth0) は AWS 管理網につながりストリーミングと管理に使う。プライマリ NIC (eth1) は利用者 VPC につながり、ディレクトリ参加と業務システム・インターネットへの通信に使う。",
+          "security": [
+            "KMS によるボリューム暗号化",
+            "クリップボード リダイレクトの制限",
+            "ファイル転送を既定の無効のまま運用",
+            "印刷リダイレクトの制御",
+            "WorkSpace のセキュリティグループ"
+          ],
+          "logs": [
+            "VPC フローログ (WorkSpace の eth1)"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "業務システム (VPC 内 / オンプレミス)",
+          "zone": "AWS",
+          "protocol": "業務アプリのプロトコル (eth1 → VPC・DX/VPN 経由)",
+          "detail": "WorkSpace から業務システムへは利用者 VPC の経路で到達する。端末から業務システムへ直接の通信は発生しない。",
+          "security": [
+            "WorkSpace のセキュリティグループ"
+          ],
+          "logs": [
+            "VPC フローログ (WorkSpace の eth1)"
+          ]
+        },
+        {
+          "id": "h7",
+          "kind": "management",
+          "name": "WorkSpaces 管理 API・コンソール",
+          "zone": "AWS",
+          "protocol": "HTTPS (SigV4)",
+          "detail": "WorkSpace の作成・再構築・削除、ディレクトリ設定の変更を行う制御面。IP アクセスコントロールグループはこの API (再起動・再構築など) には効かない。",
+          "security": [],
+          "logs": [
+            "WorkSpaces CloudTrail (管理 API)"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "RADIUS による多要素認証 (MFA)",
+          "detail": "AD Connector または AWS Managed Microsoft AD に RADIUS サーバー (オンプレまたは AWS 上) を登録し、AD パスワードに加えて OTP を要求する。AD とRADIUS のユーザー名は一致させる。設定中は利用者がログインできないため切替時間帯に注意する。",
+          "level": "必須",
+          "setting": "WorkSpaces コンソール > ディレクトリ > アクション > 詳細の更新 > Multi-Factor Authentication (RADIUS サーバー IP、ポート 1812、共有シークレット、プロトコル、サーバータイムアウト 1〜50 秒、最大再試行 0〜10)",
+          "threat": "AD パスワードの漏えい・使い回しによるなりすましログイン",
+          "factRef": "f-aws-ws-23"
+        },
+        {
+          "id": "c2",
+          "layer": "ID・認証",
+          "title": "SAML 2.0 連携 (フォールバック無効)",
+          "detail": "IAM の SAML ID プロバイダーとフェデレーション用ロールを作り、ディレクトリで SAML 2.0 を有効にする。IdP 側で MFA・条件付きアクセスをかける。フォールバックを有効にすると SAML 非対応クライアントがディレクトリ認証で接続できてしまうため、Status は ENABLED (フォールバックなし) にする。",
+          "level": "推奨",
+          "setting": "aws workspaces modify-saml-properties の Status=ENABLED、UserAccessUrl、RelayStateParameterName",
+          "threat": "IdP の多要素認証を迂回した旧クライアントからのログイン",
+          "factRef": "f-aws-ws-48"
+        },
+        {
+          "id": "c3",
+          "layer": "端末",
+          "title": "信頼済みデバイス (証明書) による端末制限",
+          "detail": "社内 CA のルート証明書 (最大 2 つ) をディレクトリに登録し、Windows・macOS・Android の各種別を Trusted Devices にする。端末には MDM / SCCM 等でクライアント証明書 (Key Usage: Digital Signature、EKU: Client Authentication、チェーン長 4 まで) を配る。CRL / OCSP による失効は使えないため、紛失端末はルート更新や種別拒否で止める運用を決めておく。",
+          "level": "推奨",
+          "setting": "WorkSpaces コンソール > ディレクトリ > アクセス制御オプション > 信頼済みデバイス (デバイス種別ごとに Trusted Devices / Allow all / Deny all) + ルート証明書のインポート",
+          "threat": "私物端末・紛失端末・持ち出し端末からの業務デスクトップ接続",
+          "factRef": "f-aws-ws-20"
+        },
+        {
+          "id": "c4",
+          "layer": "アクセス制御",
+          "title": "デバイス種別ごとの許可・拒否",
+          "detail": "使わないクライアント種別 (Web、iOS、Android、ChromeOS、Zero Client、Linux など) は Deny にする。信頼済みデバイスを特定種別で有効にしたら、他の不要な種別は必ず拒否する。",
+          "level": "必須",
+          "setting": "aws workspaces modify-workspace-access-properties の DeviceTypeWindows / DeviceTypeOsx / DeviceTypeWeb / DeviceTypeIos / DeviceTypeAndroid / DeviceTypeChromeOs / DeviceTypeZeroClient / DeviceTypeLinux / DeviceTypeWorkSpacesThinClient = ALLOW | DENY",
+          "threat": "制御の弱いクライアント種別 (ブラウザ・未管理タブレット) を抜け道にした接続",
+          "factRef": "f-aws-ws-49"
+        },
+        {
+          "id": "c5",
+          "layer": "ネットワーク",
+          "title": "IP アクセスコントロールグループ",
+          "detail": "会社の出口 IP (NAT・VPN の固定グローバル IP) だけを許可するルールを作り、ディレクトリに関連付ける (関連付けると全許可の既定グループが外れる)。NAT は動的 IP 不可で、セッション中は UDP も同じ固定 IP から出す。変更は新規セッションから効く。",
+          "level": "推奨",
+          "setting": "WorkSpaces コンソール > IP Access Controls > Create IP Group (1 グループ最大 30 ルール) → ディレクトリ > 詳細の更新 > IP Access Control Groups",
+          "threat": "盗んだ資格情報を使った社外の不審な場所からの接続",
+          "factRef": "f-aws-ws-16"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "ストリーミング用 VPC エンドポイント (DCV)",
+          "detail": "PrivateLink のインターフェイスエンドポイントを作り、ディレクトリのストリーミングをそこへ向ける。DX / VPN 経由の社内端末はストリーミングを AWS 網と自社網に閉じられる。ただし DCV 専用で、設定するとそのディレクトリの IP アクセスコントロールグループは効かなくなり、FIPS 暗号化とも併用できない。",
+          "level": "任意",
+          "setting": "VPC > エンドポイント作成 (WorkSpaces ストリーミング) → WorkSpaces ディレクトリのストリーミング設定で VPC エンドポイントを指定",
+          "threat": "ストリーミング通信のインターネット経由での盗聴・妨害",
+          "factRef": "f-aws-ws-38"
+        },
+        {
+          "id": "c7",
+          "layer": "暗号化",
+          "title": "ストリーミング通信の暗号化設定",
+          "detail": "DCV は TLS 1.2 で暗号化され、Windows WorkSpace ではグループポリシー「Configure security settings」で暗号スイートを絞れる。PCoIP は既定 AES-128 のため、グループポリシー「Configure PCoIP Security Settings」で 256 ビットに上げる。",
+          "level": "推奨",
+          "setting": "GPO: Computer Configuration > Policies > Administrative Templates > Amazon > WSP > Configure security settings (DCV) / PCoIP Session Variables > Configure PCoIP Security Settings",
+          "threat": "弱い暗号スイートでの通信解読",
+          "factRef": "f-aws-ws-30"
+        },
+        {
+          "id": "c8",
+          "layer": "暗号化",
+          "title": "KMS によるボリューム暗号化",
+          "detail": "作成時にルートボリューム (C: / ルート) とユーザーボリューム (D: / /home) を KMS キー (aws/workspaces か対称カスタマー管理キー) で暗号化する。保存データ・ディスク I/O・スナップショットが暗号化される。Security Hub CSPM の WorkSpaces.1 / WorkSpaces.2 でも検査される。BitLocker は非対応。",
+          "level": "必須",
+          "setting": "create-workspaces の RootVolumeEncryptionEnabled=true、UserVolumeEncryptionEnabled=true、VolumeEncryptionKey=<KMS キー ARN>",
+          "threat": "スナップショットやディスクからのデータ漏えい",
+          "factRef": "f-aws-ws-32"
+        },
+        {
+          "id": "c9",
+          "layer": "データ保護",
+          "title": "クリップボード リダイレクトの制限",
+          "detail": "既定は双方向のコピー&ペースト。DCV では「Configure clipboard redirection」で無効または Copy Only (WorkSpace → 端末) / Paste Only (端末 → WorkSpace) に絞る。持ち出し防止なら Paste Only か無効にする。",
+          "level": "推奨",
+          "setting": "GPO: Amazon > WSP > Configure clipboard redirection (Copy and Paste / Copy Only / Paste Only)、PCoIP は PCoIP Session Variables > Configure clipboard redirection",
+          "threat": "業務データのコピーによる端末側への持ち出し",
+          "factRef": "f-aws-ws-26"
+        },
+        {
+          "id": "c10",
+          "layer": "データ保護",
+          "title": "ファイル転送を既定の無効のまま運用",
+          "detail": "DCV のファイル転送 (My Storage フォルダ経由のアップロード・ダウンロード) は既定で無効。業務上必要な場合だけ「Configure session storage」で Upload Only などに限定して有効にする。",
+          "level": "推奨",
+          "setting": "GPO: Amazon > WSP > Configure session storage (Download and Upload / Upload Only / Download Only)",
+          "threat": "ファイルのダウンロードによるデータ持ち出し",
+          "factRef": "f-aws-ws-27"
+        },
+        {
+          "id": "c11",
+          "layer": "データ保護",
+          "title": "印刷リダイレクトの制御",
+          "detail": "既定で汎用ドライバによる基本リモート印刷が有効。印刷による持ち出しを防ぐ場合はグループポリシーでプリンターリダイレクトを無効にする。",
+          "level": "任意",
+          "setting": "GPO: Amazon > WSP > Configure printer support (DCV) / PCoIP Session Variables > Configure remote printing",
+          "threat": "紙・PDF 出力によるデータ持ち出し",
+          "factRef": "f-aws-ws-28"
+        },
+        {
+          "id": "c12",
+          "layer": "データ保護",
+          "title": "画面キャプチャ防止 (DCV)",
+          "detail": "端末側ツールによるスクリーンショット・録画・画面共有を黒画面にする。DCV ホストエージェント 2.2.0.2116 以上、Windows / macOS クライアント 5.30.2 以上が必要で、Linux クライアント・Web Access・PCoIP は非対応。WorkSpace 内でのスクリーンショットは防げない。",
+          "level": "推奨",
+          "setting": "GPO: Amazon > WSP > Configure Screen Capture Protection",
+          "threat": "画面の撮影・録画による情報漏えい",
+          "factRef": "f-aws-ws-31"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "ログイン イベントの監視 (EventBridge)",
+          "detail": "WorkSpaces Access イベント (成功ログインごとに WAN IP・クライアント種別・バージョン) を EventBridge ルールで受け、想定外の国・IP・旧クライアントを検知して SNS / Lambda で通知・遮断する。ベストエフォート配信。",
+          "level": "推奨",
+          "setting": "EventBridge > ルール作成 (イベントソース: WorkSpaces、イベントタイプ: WorkSpaces Access) → SNS / Lambda / CloudWatch Logs",
+          "threat": "不正ログインの見逃し",
+          "factRef": "f-aws-ws-34"
+        },
+        {
+          "id": "c14",
+          "layer": "運用・鍵管理",
+          "title": "クライアント アプリの EOL 管理",
+          "detail": "EOL を迎えたクライアントには修正が提供されない。端末管理ツールで最新版へ更新し、EOL 一覧 (例: Linux 2024.6-2024.8 は 2025-11-15 EOL、2026-02-28 までに更新) を定期確認する。EventBridge の clientVersion で旧版利用を洗い出す。",
+          "level": "推奨",
+          "setting": "クライアント配布 (MDM / ソフト配布) + WorkSpaces Access イベントの clientVersion 監視",
+          "threat": "脆弱性が残る旧クライアントの利用",
+          "factRef": "f-aws-ws-50"
+        },
+        {
+          "id": "c15",
+          "layer": "運用・鍵管理",
+          "title": "PCoIP から DCV への移行",
+          "detail": "PCoIP は 2027-10-31 で利用不可になる。対応 OS の WorkSpace は Modify Protocol (最大 40 分) で DCV へ切替、旧 OS は Migrate WorkSpace で新 OS + DCV へ移す。DCV は別ポート (4195) と別 IP 範囲を使うため FW を先に更新し、Zero Client は端末を更新する。",
+          "level": "必須",
+          "setting": "WorkSpaces コンソール > WorkSpace > Actions > Modify Protocol / Migrate WorkSpace",
+          "threat": "サポート終了したプロトコルの継続利用・期限後の業務停止",
+          "factRef": "f-aws-ws-04"
+        },
+        {
+          "id": "c16",
+          "layer": "アクセス制御",
+          "title": "WorkSpace のセキュリティグループ",
+          "detail": "ディレクトリ作成時の _controllers / _workspacesMembers グループは変更・削除しない。業務システムへの通信制御は追加の既定セキュリティグループで行う (複数 SG のルールは合算される)。",
+          "level": "推奨",
+          "setting": "WorkSpaces コンソール > ディレクトリ > 詳細の更新 > Security Group",
+          "threat": "WorkSpace を踏み台にした VPC 内の横移動",
+          "factRef": "f-aws-ws-51"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "WorkSpaces Access イベント",
+          "service": "Amazon EventBridge (→ CloudWatch Logs / SNS / Lambda)",
+          "hop": "h3",
+          "records": "detail-type が WorkSpaces Access のイベント。clientIpAddress (端末の WAN IP)、actionType (常に successfulLogin)、workspacesClientProductName、clientPlatform (Windows / OSX / iOS / Android / Linux / Web など)、clientVersion、loginTime、directoryId、workspaceId",
+          "answers": [
+            "誰の WorkSpace に・いつ・どの WAN IP から・どのクライアントでログインしたか",
+            "旧バージョンのクライアントを使っている端末はどれか"
+          ],
+          "enable": "EventBridge でイベントソース WorkSpaces・イベントタイプ WorkSpaces Access のルールを作り、CloudWatch Logs や SNS に送る (ルールがないと保存されない)。DCV では クライアント 4.0.1 以降が必要。",
+          "defaultOn": false,
+          "retention": "EventBridge 自体は保存しない。送り先の設定に従う (CloudWatch Logs ロググループの既定は無期限)。失敗ログインは含まれない。",
+          "factRef": "f-aws-ws-34"
+        },
+        {
+          "id": "l2",
+          "name": "WorkSpaces CloudWatch メトリクス",
+          "service": "CloudWatch メトリクス (名前空間 AWS/WorkSpaces)",
+          "hop": "h4",
+          "records": "ConnectionAttempt / ConnectionSuccess / ConnectionFailure、SessionLaunchTime、SessionDisconnect、UserConnected、TrustedDeviceValidationAttempt / Success / Failure、TrustedDeviceCertificateDaysBeforeExpiration、InSessionLatency、UDPPacketLossRate など (DirectoryId・WorkspaceId・UserName などのディメンション)",
+          "answers": [
+            "接続失敗が急増していないか",
+            "信頼済みデバイスの証明書検証に失敗している端末があるか",
+            "ルート証明書の期限切れが近いか"
+          ],
+          "enable": "自動で発行される。クライアント側は us-east-1 の AMAZON サブセットへの 443 が必要。CloudWatch アラームで通知を設定する。",
+          "defaultOn": true,
+          "retention": "CloudWatch メトリクスの保持仕様に従う (保持期間は本調査では未確認)",
+          "factRef": "f-aws-ws-36"
+        },
+        {
+          "id": "l3",
+          "name": "WorkSpaces CloudTrail (管理 API)",
+          "service": "AWS CloudTrail",
+          "hop": "h7",
+          "records": "WorkSpaces API (作成・再構築・終了・ディレクトリ変更など) の呼び出し元 ID、送信元 IP、日時、リクエストパラメータ。パスワード等の機密値は秘匿化される。",
+          "answers": [
+            "誰が WorkSpace を削除・再構築したか",
+            "ディレクトリのアクセス制御設定を誰がいつ変えたか"
+          ],
+          "enable": "イベント履歴は既定で有効。長期保存は証跡 (組織証跡) で S3 へ配信する。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で S3 に送れば保存期間は S3 側で決める。",
+          "factRef": "f-aws-ws-33"
+        },
+        {
+          "id": "l4",
+          "name": "VPC フローログ (WorkSpace の eth1)",
+          "service": "VPC Flow Logs (CloudWatch Logs / S3 / Firehose)",
+          "hop": "h5",
+          "records": "WorkSpace のプライマリ NIC (eth1) を通る IP 通信 (送信元・宛先 IP / ポート、プロトコル、ACCEPT / REJECT など)。管理 NIC (eth0) のストリーミング通信は利用者 VPC 外。",
+          "answers": [
+            "WorkSpace からどの業務サーバー・外部宛先へ通信したか",
+            "セキュリティグループで拒否された通信はあるか"
+          ],
+          "enable": "WorkSpaces のサブネットまたは VPC にフローログを作る (仕様は platformLogs の VPC Flow Logs を参照)。",
+          "defaultOn": false,
+          "retention": "出力先に従う (CloudWatch Logs は既定無期限、S3 はライフサイクル設定)",
+          "factRef": "f-aws-ws-15"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "ディレクトリを WorkSpaces に登録",
+          "detail": "AWS Managed Microsoft AD または AD Connector を用意し、2 つのサブネットを指定して WorkSpaces に登録する。登録時に作られる _controllers / _workspacesMembers セキュリティグループは変更・削除しない。",
+          "console": "WorkSpaces コンソール > ディレクトリ > ディレクトリを登録",
+          "cli": "aws workspaces register-workspace-directory --directory-id d-xxxxxxxxxx --subnet-ids subnet-aaaa1111 subnet-bbbb2222",
+          "security": "管理 NIC 用の IP 範囲と VPC の CIDR・ルートが重ならないこと。登録後のルート変更で衝突させない。",
+          "factRef": "f-aws-ws-51"
+        },
+        {
+          "no": 2,
+          "title": "RADIUS MFA を有効化",
+          "detail": "RADIUS サーバーとディレクトリ間で UDP 1812 を許可し、ディレクトリに RADIUS 設定を入れる。",
+          "console": "WorkSpaces コンソール > ディレクトリ > アクション > 詳細の更新 > Multi-Factor Authentication",
+          "cli": "aws ds enable-radius --directory-id d-xxxxxxxxxx --radius-settings file://radius-settings.json",
+          "security": "共有シークレットは十分に長くし、設定作業中は利用者がログインできない点を周知する。",
+          "factRef": "f-aws-ws-23"
+        },
+        {
+          "no": 3,
+          "title": "(任意) SAML 2.0 を有効化",
+          "detail": "IAM に SAML ID プロバイダーとロールを作り、IdP の relay state を設定したうえでディレクトリの SAML を有効にする。",
+          "console": "WorkSpaces コンソール > ディレクトリ > 認証 > SAML 2.0 ID プロバイダーの編集",
+          "cli": "aws workspaces modify-saml-properties --resource-id d-xxxxxxxxxx --saml-properties Status=ENABLED,UserAccessUrl=https://idp.example.com/sso/workspaces,RelayStateParameterName=RelayState",
+          "security": "ENABLED_WITH_DIRECTORY_LOGIN_FALLBACK にすると SAML 非対応クライアントがディレクトリ認証で入れるため使わない。",
+          "factRef": "f-aws-ws-48"
+        },
+        {
+          "no": 4,
+          "title": "デバイス種別を絞る",
+          "detail": "利用するクライアント種別だけを ALLOW にし、他は DENY にする。",
+          "console": "WorkSpaces コンソール > ディレクトリ > アクセス制御オプション > 編集",
+          "cli": "aws workspaces modify-workspace-access-properties --resource-id d-xxxxxxxxxx --workspace-access-properties DeviceTypeWindows=ALLOW,DeviceTypeOsx=ALLOW,DeviceTypeWeb=DENY,DeviceTypeIos=DENY,DeviceTypeAndroid=DENY,DeviceTypeChromeOs=DENY,DeviceTypeZeroClient=DENY,DeviceTypeLinux=DENY",
+          "security": "Web Access を許可する場合は信頼済みデバイスが効かない点を考慮し、IP 制限や SAML と組み合わせる。",
+          "factRef": "f-aws-ws-49"
+        },
+        {
+          "no": 5,
+          "title": "信頼済みデバイス (証明書) を設定",
+          "detail": "社内 CA のルート証明書 (Base64、最大 2 つ) をインポートし、Windows / macOS / Android を Trusted Devices にする。端末へは MDM 等でクライアント証明書とチェーンを配る。",
+          "console": "WorkSpaces コンソール > ディレクトリ > アクセス制御オプション > 信頼済みデバイス > 証明書のインポート",
+          "cli": "",
+          "security": "CRL / OCSP 非対応のため、証明書の有効期間を短めにし、TrustedDeviceCertificateDaysBeforeExpiration を監視する。",
+          "factRef": "f-aws-ws-20"
+        },
+        {
+          "no": 6,
+          "title": "IP アクセスコントロールグループを作成・関連付け",
+          "detail": "会社の固定出口 IP を許可するグループを作り、ディレクトリに関連付ける。",
+          "console": "WorkSpaces コンソール > IP Access Controls > Create IP Group → ディレクトリ > 詳細の更新",
+          "cli": "aws workspaces create-ip-group --group-name corp-egress --group-desc \"HQ egress\" --user-rules ipRule=203.0.113.0/24,ruleDesc=HQ ; aws workspaces associate-ip-groups --directory-id d-xxxxxxxxxx --group-ids wsipg-xxxxxxxx",
+          "security": "ルールのないグループを関連付けると全接続が遮断される。ストリーミング用 VPC エンドポイントと併用しない。",
+          "factRef": "f-aws-ws-16"
+        },
+        {
+          "no": 7,
+          "title": "グループポリシーでリダイレクトと暗号を設定",
+          "detail": "ディレクトリに参加した管理用 EC2 で WorkSpaces 用管理用テンプレートを入れ、クリップボード・ファイル転送・印刷・セキュリティ設定・画面キャプチャ防止を構成する。",
+          "console": "グループポリシー管理エディター > Computer Configuration > Policies > Administrative Templates > Amazon > WSP",
+          "cli": "gpupdate /force",
+          "security": "設定は次回のグループポリシー更新とセッション再開後に効く。WorkSpace の再起動で確実に反映させる。",
+          "factRef": "f-aws-ws-26"
+        },
+        {
+          "no": 8,
+          "title": "DCV・暗号化ありで WorkSpace を作成",
+          "detail": "DCV のバンドルを使い、ルート・ユーザー両ボリュームを KMS キーで暗号化して作成する。",
+          "console": "WorkSpaces コンソール > WorkSpaces > WorkSpace を作成 (暗号化: ルート・ユーザーボリューム)",
+          "cli": "aws workspaces create-workspaces --workspaces DirectoryId=d-xxxxxxxxxx,UserName=user01,BundleId=wsb-xxxxxxxxx,VolumeEncryptionKey=arn:aws:kms:ap-northeast-1:111122223333:key/xxxx,UserVolumeEncryptionEnabled=true,RootVolumeEncryptionEnabled=true,WorkspaceProperties={Protocols=[WSP]}",
+          "security": "暗号化は作成時に指定する。Protocols の値は大文字小文字を区別し、DCV は WSP と書く。",
+          "factRef": "f-aws-ws-32"
+        },
+        {
+          "no": 9,
+          "title": "ログイン イベントの通知ルールを作成",
+          "detail": "WorkSpaces Access イベントを SNS や CloudWatch Logs に送るルールを作る。",
+          "console": "EventBridge コンソール > ルール > ルールを作成 (AWS のサービス: WorkSpaces、イベントタイプ: WorkSpaces Access)",
+          "cli": "aws events put-rule --name workspaces-access --event-pattern '{\"source\":[\"aws.workspaces\"],\"detail-type\":[\"WorkSpaces Access\"]}' ; aws events put-targets --rule workspaces-access --targets Id=1,Arn=arn:aws:sns:ap-northeast-1:111122223333:ws-login",
+          "security": "想定外の clientIpAddress や旧 clientVersion を検知する条件を Lambda 側で実装する。",
+          "factRef": "f-aws-ws-34"
+        },
+        {
+          "no": 10,
+          "title": "接続失敗・端末検証失敗のアラーム",
+          "detail": "TrustedDeviceValidationFailure や ConnectionFailure にアラームを設定する。",
+          "console": "CloudWatch コンソール > アラーム > アラームの作成 (AWS/WorkSpaces)",
+          "cli": "aws cloudwatch put-metric-alarm --alarm-name ws-trusted-device-failure --namespace AWS/WorkSpaces --metric-name TrustedDeviceValidationFailure --dimensions Name=DirectoryId,Value=d-xxxxxxxxxx --statistic Sum --period 300 --evaluation-periods 1 --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --alarm-actions arn:aws:sns:ap-northeast-1:111122223333:ws-alert",
+          "security": "連続した検証失敗は証明書の盗用・未管理端末の試行の可能性がある。",
+          "factRef": "f-aws-ws-36"
+        },
+        {
+          "no": 11,
+          "title": "既存 PCoIP を DCV へ移行",
+          "detail": "FW で DCV 用ポート (4195) と IP 範囲を開けてから、パイロット 5〜10 台で検証し、Modify Protocol で切り替える。",
+          "console": "WorkSpaces コンソール > WorkSpaces > Actions > Modify Protocol",
+          "cli": "aws workspaces modify-workspace-properties --workspace-id ws-xxxxxxxxx --workspace-properties Protocols=WSP",
+          "security": "切替には最大 40 分かかる。iPad / Android 利用者は Web Access (PWA) へ切り替える。",
+          "factRef": "f-aws-ws-05"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "端末の盗難・紛失、私物端末からの不正接続",
+          "impact": "第三者が業務デスクトップに入り、業務システムを操作できてしまう。",
+          "mitigations": [
+            "c3",
+            "c4",
+            "c1"
+          ]
+        },
+        {
+          "threat": "パスワードの漏えい・使い回し",
+          "impact": "AD 資格情報だけでログインされ、本人になりすまされる。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c5"
+          ]
+        },
+        {
+          "threat": "社外の不審な場所からの接続",
+          "impact": "攻撃者の拠点から気付かれずに接続が続く。",
+          "mitigations": [
+            "c5",
+            "c13"
+          ]
+        },
+        {
+          "threat": "コピー・ダウンロード・印刷・画面撮影によるデータ持ち出し",
+          "impact": "画面転送方式の利点 (データを端末に残さない) が失われる。",
+          "mitigations": [
+            "c9",
+            "c10",
+            "c11",
+            "c12"
+          ]
+        },
+        {
+          "threat": "ストリーミング通信の盗聴",
+          "impact": "画面・キー入力が解読される。",
+          "mitigations": [
+            "c7",
+            "c6"
+          ]
+        },
+        {
+          "threat": "ディスク・スナップショットからの漏えい",
+          "impact": "WorkSpace の保存データが読み取られる。",
+          "mitigations": [
+            "c8"
+          ]
+        },
+        {
+          "threat": "旧クライアント・サポート終了プロトコルの継続利用",
+          "impact": "修正されない脆弱性が残り、2027-10-31 以降は PCoIP の WorkSpace に接続できず業務が止まる。",
+          "mitigations": [
+            "c14",
+            "c15"
+          ]
+        },
+        {
+          "threat": "WorkSpace を踏み台にした VPC 内の横移動",
+          "impact": "侵害された WorkSpace から他の業務サーバーへ攻撃が広がる。",
+          "mitigations": [
+            "c16",
+            "c13"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "PCoIP ベースの WorkSpaces Personal は 2027-10-31 でサポート終了。新規顧客の受付は 2026-07-31 で終了 (既存顧客は期限まで PCoIP WorkSpace を作成可)。",
+          "factRef": "f-aws-ws-05"
+        },
+        {
+          "text": "PCoIP Zero Client は DCV に対応できず、2027-10-31 までに端末の置き換えが必要。",
+          "factRef": "f-aws-ws-06"
+        },
+        {
+          "text": "PCoIP の Web Access は 2025-11-07 で新規利用者の受付を終了 (重要な修正のみ)。",
+          "factRef": "f-aws-ws-07"
+        },
+        {
+          "text": "iPad・Android / Chromebook のネイティブクライアントは PCoIP 専用。DCV の WorkSpace へは Web Access (タブレット向け対応あり) で接続する。",
+          "factRef": "f-aws-ws-45"
+        },
+        {
+          "text": "WorkSpaces Pools は 2027-12-31 でサポート終了、2026-07-31 で新規受付終了。代替は WorkSpaces Applications。",
+          "factRef": "f-aws-ws-40"
+        },
+        {
+          "text": "WorkSpaces Secure Browser は 2026-10-29 から新規顧客を受け付けない (既存顧客は継続利用可、新機能・新リージョン展開なし)。",
+          "factRef": "f-aws-ws-39"
+        },
+        {
+          "text": "Amazon Linux 2 の WorkSpace は 2026-06-30 で EOL。新規作成不可で、Ubuntu / RHEL / Rocky Linux への移行が必要。",
+          "factRef": "f-aws-ws-42"
+        },
+        {
+          "text": "Linux クライアント 2024.6〜2024.8 (Ubuntu 22.04 / 20.04) は 2025-11-15 に EOL。",
+          "factRef": "f-aws-ws-52"
+        },
+        {
+          "text": "IP アクセスコントロールグループは 1 グループ 30 ルール、リージョン・アカウントあたり 140 グループ、1 ディレクトリに 35 グループまで。",
+          "factRef": "f-aws-ws-17"
+        },
+        {
+          "text": "IP アクセスコントロールグループはストリーミング接続だけを制御し、公開 API による再起動・再構築・停止はどの IP からでも実行できる (IAM で守る)。",
+          "factRef": "f-aws-ws-18"
+        },
+        {
+          "text": "ストリーミング用 VPC エンドポイントは DCV 専用・同一アカウントのみ・Pools 非対応。設定するとディレクトリの IP アクセスコントロールグループは適用されない。",
+          "factRef": "f-aws-ws-37"
+        },
+        {
+          "text": "信頼済みデバイスは CRL / OCSP による失効確認に非対応。Linux・iPad クライアントは信頼済みデバイス非対応。",
+          "factRef": "f-aws-ws-22"
+        },
+        {
+          "text": "PCoIP の UDP 4172 はプロキシ・TLS 復号検査に非対応で、直接接続が必要。",
+          "factRef": "f-aws-ws-13"
+        },
+        {
+          "text": "SAML 2.0 は対応クライアント (Windows 5.1.0.3029 以降、macOS 5.x 以降、Linux 2024.1 以降、Web Access) のみ。PCoIP の Web Access では SAML 不可。",
+          "factRef": "f-aws-ws-25"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-ws-02",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-clients.html",
+          "anchor": "To connect to DCV-based WorkSpaces from an iPad device, use Web access, which includes tablet-focused support.",
+          "ja": "iPad から DCV の WorkSpace へはタブレット対応のある Web Access を使う。"
+        },
+        {
+          "id": "f-aws-ws-03",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-clients.html",
+          "anchor": "To connect to DCV-based WorkSpaces from an Android tablet or Chromebook device, use Web access, which includes tablet-focused support.",
+          "ja": "Android タブレット・Chromebook から DCV の WorkSpace へは Web Access を使う。"
+        },
+        {
+          "id": "f-aws-ws-04",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-clients.html",
+          "anchor": "AWS is ending support for PCoIP-based WorkSpaces Personal on October 31, 2027.",
+          "ja": "PCoIP ベースの WorkSpaces Personal は 2027-10-31 でサポート終了。"
+        },
+        {
+          "id": "f-aws-ws-05",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-pcoip-end-of-support.html",
+          "anchor": "PCoIP-based WorkSpaces Personal will no longer accept new customers beginning July 31, 2026.",
+          "ja": "PCoIP ベースの WorkSpaces Personal は 2026-07-31 から新規顧客を受け付けない。"
+        },
+        {
+          "id": "f-aws-ws-06",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-pcoip-end-of-support.html",
+          "anchor": "PCoIP Zero Clients cannot support DCV given their proprietary hardware level integration with the PCoIP protocol.",
+          "ja": "PCoIP Zero Client はハードウェアが PCoIP 専用のため DCV に対応できない。"
+        },
+        {
+          "id": "f-aws-ws-07",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-web-access.html",
+          "anchor": "As of November 7, 2025, Amazon WorkSpaces PCoIP Web Access is no longer open to new customers.",
+          "ja": "2025-11-07 以降、PCoIP の Web Access は新規顧客に提供されない。"
+        },
+        {
+          "id": "f-aws-ws-13",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html",
+          "anchor": "the desktop client applications do not support the use of a proxy server nor TLS decryption and inspection for port 4172 traffic in UDP",
+          "ja": "PCoIP の UDP 4172 通信はプロキシにも TLS 復号検査にも対応しない。"
+        },
+        {
+          "id": "f-aws-ws-15",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-port-requirements.html",
+          "anchor": "The primary network interface (eth1) provides connectivity to the resources within your VPC and on the internet, and is used to join the WorkSpace to the directory.",
+          "ja": "プライマリ NIC (eth1) は利用者 VPC 内のリソースとインターネットへの接続、ディレクトリ参加に使う。"
+        },
+        {
+          "id": "f-aws-ws-16",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-ip-access-control-groups.html",
+          "anchor": "An IP access control group acts as a virtual firewall that controls the IP addresses from which users are allowed to access their WorkSpaces.",
+          "ja": "IP アクセスコントロールグループは接続元 IP を制御する仮想ファイアウォールとして働く。"
+        },
+        {
+          "id": "f-aws-ws-17",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-ip-access-control-groups.html",
+          "anchor": "You can add up to 30 rules per IP access control group and can associate each IP access control group with one or more directories.",
+          "ja": "IP アクセスコントロールグループは 1 グループ最大 30 ルールで、複数ディレクトリに関連付けられる。"
+        },
+        {
+          "id": "f-aws-ws-18",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-ip-access-control-groups.html",
+          "anchor": "Users can still execute functionalities, such as restart, rebuild, shutdown, from any IP address using Amazon WorkSpaces public APIs.",
+          "ja": "再起動・再構築・停止などは公開 API を使えばどの IP からでも実行できる。"
+        },
+        {
+          "id": "f-aws-ws-20",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/trusted-devices.html",
+          "anchor": "If the WorkSpaces client application can't verify that a device is trusted, it blocks attempts to log in or reconnect from the device.",
+          "ja": "クライアントが端末を信頼済みと確認できない場合、その端末からのログイン・再接続を止める。"
+        },
+        {
+          "id": "f-aws-ws-21",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/trusted-devices.html",
+          "anchor": "This feature is not supported by the following clients: WorkSpaces client applications for Linux or iPad",
+          "ja": "信頼済みデバイス機能は Linux と iPad のクライアントでは使えない。"
+        },
+        {
+          "id": "f-aws-ws-22",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/trusted-devices.html",
+          "anchor": "WorkSpaces does not currently support device revocation mechanisms, such as certificate revocation lists (CRL) or Online Certificate Status Protocol (OCSP), for client certificates.",
+          "ja": "クライアント証明書の失効確認 (CRL / OCSP) には対応していない。"
+        },
+        {
+          "id": "f-aws-ws-23",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/connect-mfa.html",
+          "anchor": "Your on-premises network must allow inbound traffic over the default RADIUS server port (UDP:1812) from AD Connector.",
+          "ja": "AD Connector から RADIUS サーバーへの UDP 1812 の受信を許可する必要がある。"
+        },
+        {
+          "id": "f-aws-ws-25",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/setting-up-saml.html",
+          "anchor": "PCoIP with SAML is not supported on Web Access.",
+          "ja": "PCoIP の Web Access では SAML を使えない。"
+        },
+        {
+          "id": "f-aws-ws-26",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/group_policy.html",
+          "anchor": "By default, WorkSpaces supports two-way (copy/paste) clipboard redirection.",
+          "ja": "既定ではクリップボードは双方向 (コピー・ペースト) でリダイレクトされる。"
+        },
+        {
+          "id": "f-aws-ws-27",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/group_policy.html",
+          "anchor": "By default, Amazon WorkSpaces disables the file transfer function.",
+          "ja": "既定ではファイル転送機能は無効。"
+        },
+        {
+          "id": "f-aws-ws-28",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/group_policy.html",
+          "anchor": "By default, WorkSpaces enables Basic remote printing, which offers limited printing capabilities because it uses a generic printer driver on the host side to ensure compatible printing.",
+          "ja": "既定で汎用ドライバによる基本リモート印刷が有効。"
+        },
+        {
+          "id": "f-aws-ws-30",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/group_policy.html",
+          "anchor": "The streaming connection, using port 4172 (TCP and UDP), is encrypted by using AES-128 and AES-256 ciphers, but the encryption defaults to 128-bit.",
+          "ja": "PCoIP のストリーミング (4172) は AES-128 / AES-256 で暗号化され、既定は 128 ビット。"
+        },
+        {
+          "id": "f-aws-ws-31",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/group_policy.html",
+          "anchor": "Screen Capture Protection prevents screenshots, screen recordings, and screen sharing of WorkSpaces sessions from local client tools.",
+          "ja": "画面キャプチャ防止は端末側ツールによるスクリーンショット・録画・画面共有を防ぐ。"
+        },
+        {
+          "id": "f-aws-ws-32",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/encrypt-workspaces.html",
+          "anchor": "Doing so ensures that the data stored at rest, disk I/O to the volume, and snapshots created from the volumes are all encrypted.",
+          "ja": "ボリューム暗号化で保存データ・ディスク I/O・スナップショットが暗号化される。"
+        },
+        {
+          "id": "f-aws-ws-33",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/cloudtrail_logging.html",
+          "anchor": "you can determine the request that was made to WorkSpaces, the IP address from which the request was made, who made the request",
+          "ja": "CloudTrail で WorkSpaces への要求内容・送信元 IP・実行者が分かる。"
+        },
+        {
+          "id": "f-aws-ws-34",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/cloudwatch-events.html",
+          "anchor": "WorkSpaces client applications send WorkSpaces Access events when a user successfully logs in to a WorkSpace.",
+          "ja": "利用者のログイン成功時にクライアントが WorkSpaces Access イベントを送る。"
+        },
+        {
+          "id": "f-aws-ws-36",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/cloudwatch-metrics.html",
+          "anchor": "WorkSpaces and Amazon CloudWatch are integrated, so you can gather and analyze performance metrics.",
+          "ja": "WorkSpaces は CloudWatch と統合されておりメトリクスを収集・分析できる。"
+        },
+        {
+          "id": "f-aws-ws-37",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/creating-streaming-vpc-endpoints.html",
+          "anchor": "When a VPC endpoint is configured for a directory, IP access control groups specified for the directory no longer apply.",
+          "ja": "ディレクトリに VPC エンドポイントを設定すると、そのディレクトリの IP アクセスコントロールグループは適用されない。"
+        },
+        {
+          "id": "f-aws-ws-38",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/creating-streaming-vpc-endpoints.html",
+          "anchor": "The VPC endpoint feature is available exclusively for WorkSpaces using Amazon DCV.",
+          "ja": "ストリーミング用 VPC エンドポイントは DCV の WorkSpace 専用。"
+        },
+        {
+          "id": "f-aws-ws-39",
+          "url": "https://docs.aws.amazon.com/workspaces-web/latest/adminguide/workspaces-secure-browser-maintenance-mode.html",
+          "anchor": "we decided to close Amazon WorkSpaces Secure Browser to new customers starting October 29, 2026.",
+          "ja": "WorkSpaces Secure Browser は 2026-10-29 から新規顧客を受け付けない。"
+        },
+        {
+          "id": "f-aws-ws-40",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/wsp-pools-end-of-support.html",
+          "anchor": "we decided to end support for Amazon WorkSpaces Pools, effective December 31, 2027.",
+          "ja": "WorkSpaces Pools は 2027-12-31 でサポート終了。"
+        },
+        {
+          "id": "f-aws-ws-42",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-document-history.html",
+          "anchor": "Amazon Linux 2 WorkSpaces reach end-of-life on June 30, 2026.",
+          "ja": "Amazon Linux 2 の WorkSpace は 2026-06-30 で EOL。"
+        },
+        {
+          "id": "f-aws-ws-44",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-windows-client.html",
+          "anchor": "The Amazon WorkSpaces client for Windows requires a Microsoft supported version of Windows 11.",
+          "ja": "Windows クライアントには Microsoft がサポートする Windows 11 が必要。"
+        },
+        {
+          "id": "f-aws-ws-45",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/workspaces-user-getting-started.html",
+          "anchor": "The iPad and Android client applications currently support only the PCoIP protocol.",
+          "ja": "iPad と Android のクライアントは現在 PCoIP のみ対応。"
+        },
+        {
+          "id": "f-aws-ws-46",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-clients.html",
+          "anchor": "macOS 14 (Sonoma) – DCV, PCoIP<br />macOS 15 (Sequoia) – DCV<br />macOS 26 (Tahoe) – DCV",
+          "ja": "macOS 14 は DCV・PCoIP、macOS 15 / 26 は DCV のみ対応。"
+        },
+        {
+          "id": "f-aws-ws-47",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/creating-streaming-vpc-endpoints.html",
+          "anchor": "When you use the VPC with an AWS Direct Connect or AWS Virtual Private Network tunnel, you can keep the streaming traffic within your network.",
+          "ja": "Direct Connect や VPN と組み合わせればストリーミング通信を自社網内に閉じられる。"
+        },
+        {
+          "id": "f-aws-ws-48",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/setting-up-saml.html",
+          "anchor": "Other client versions won't be able to connect to WorkSpaces enabled for SAML 2.0 authentication unless fallback is enabled.",
+          "ja": "フォールバックを有効にしない限り、SAML 非対応のクライアントは接続できない。"
+        },
+        {
+          "id": "f-aws-ws-49",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/trusted-devices.html",
+          "anchor": "When you enable access for specific clients, make sure that you block access for other device types that you don't need.",
+          "ja": "特定クライアントに信頼済みデバイスを適用したら、不要な他の端末種別は必ず拒否する。"
+        },
+        {
+          "id": "f-aws-ws-50",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-eol.html",
+          "anchor": "We strongly recommend upgrading your clients to the latest version as previous resolutions and features are no longer applied to clients versions that have reached their EOL.",
+          "ja": "EOL のクライアントには修正が適用されないため、最新版への更新を強く推奨している。"
+        },
+        {
+          "id": "f-aws-ws-51",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/amazon-workspaces-security-groups.html",
+          "anchor": "When you register a directory with WorkSpaces, it creates two security groups, one for directory controllers and another for WorkSpaces in the directory.",
+          "ja": "ディレクトリ登録時に、ディレクトリコントローラー用と WorkSpaces 用の 2 つのセキュリティグループが作られる。"
+        },
+        {
+          "id": "f-aws-ws-52",
+          "url": "https://docs.aws.amazon.com/workspaces/latest/adminguide/workspaces-eol.html",
+          "anchor": "The following client versions reached end of life (EOL) on November 15, 2025.",
+          "ja": "一部の Linux クライアント版は 2025-11-15 に EOL を迎えた。"
+        }
+      ]
+    },
+    {
+      "id": "aws-ssm-session-manager",
+      "cloud": "AWS",
+      "name": "AWS Systems Manager Session Manager (管理者アクセス)",
+      "category": "管理者アクセス",
+      "summary": "管理者端末の AWS CLI (Session Manager プラグイン) やコンソールから Systems Manager に接続し、EC2 上の SSM Agent が外向き 443 で張った通信路を通してシェル・PowerShell・ポートフォワーディングを行う。EC2 に受信ポート・踏み台・SSH 鍵は要らず、誰がどのノードに入れるかを IAM ポリシーで制御し、操作内容を S3 / CloudWatch Logs に残せる。VPC エンドポイント (ssm / ssmmessages / ec2messages) を使えばインターネットに出ないプライベートサブネットの EC2 も管理できる。",
+      "useCases": [
+        "プライベートサブネットの EC2 (Linux / Windows Server) を踏み台なしで保守する",
+        "RDP・DB 管理ツールをポートフォワーディングで手元から安全に使う",
+        "オンコール担当にだけ期間限定・ノード限定で本番サーバーへの操作権を与える"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "AWS CLI + Session Manager プラグイン / ブラウザのコンソール",
+          "note": "CLI で使う場合は AWS CLI 1.16.12 以降とプラグインが必要。",
+          "factRef": "f-aws-ssm-31"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "AWS CLI + Session Manager プラグイン / ブラウザのコンソール",
+          "note": "Windows と同じ。",
+          "factRef": "f-aws-ssm-31"
+        },
+        {
+          "device": "linux",
+          "support": "可",
+          "client": "AWS CLI + Session Manager プラグイン / ブラウザのコンソール",
+          "note": "Windows と同じ。プラグインは署名検証してから導入する。",
+          "factRef": "f-aws-ssm-31"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "ブラウザの Systems Manager コンソール",
+          "note": "ブラウザベースのシェルを提供するが、モバイル端末での動作可否は公式に明記なし。管理者端末は管理された PC に限ることを推奨する。",
+          "factRef": "f-aws-ssm-28"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "ブラウザの Systems Manager コンソール",
+          "note": "iOS と同じく公式の明記なし。",
+          "factRef": "f-aws-ssm-28"
+        },
+        {
+          "device": "browser",
+          "support": "可",
+          "client": "Systems Manager / EC2 コンソール (ブラウザ内シェル)",
+          "note": "旧 Session Manager コンソールページは 2026-12-31 に廃止され、統合コンソールへ移る。ポートフォワーディングは CLI が必要。",
+          "factRef": "f-aws-ssm-04"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "社内 LAN の管理端末 (AWS CLI + プラグイン)",
+          "note": "インターネット経由のほか、Direct Connect / VPN 経由で VPC の ssm / ssmmessages エンドポイントを使う構成もとれる (オンプレ側から私設 DNS の名前解決が必要)。オンプレのサーバーもハイブリッドアクティベーションで管理対象にできる。",
+          "factRef": "f-aws-ssm-06"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "人が操作する管理者アクセスの方式。なお SSM Agent を入れたエッジ機器は管理対象ノードにできる。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "管理者端末 (AWS CLI + Session Manager プラグイン / コンソール)",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "IAM Identity Center 等で取得した一時認証情報で StartSession を呼ぶ。CLI ではプラグインが WebSocket の通信路を張る。",
+          "security": [
+            "IAM ポリシーで接続先ノードと操作を限定"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット (または DX / VPN)",
+          "zone": "インターネット",
+          "protocol": "HTTPS 443 (TLS 1.2 / 1.3、要求は SigV4 署名)",
+          "detail": "管理者端末から Systems Manager のエンドポイント (ssm / ssmmessages) へ。セッションの入出力は TLS で暗号化され、必要なら KMS で二重に暗号化する。",
+          "security": [
+            "KMS によるセッションデータ暗号化"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "identity",
+          "name": "IAM (認証・認可)",
+          "zone": "AWS",
+          "protocol": "SigV4",
+          "detail": "ssm:StartSession を対象ノード (タグ・インスタンス ID) とドキュメントで絞り、TerminateSession は自分のセッションだけに限定する。承認制にするなら just-in-time ノードアクセスを使う。",
+          "security": [
+            "IAM ポリシーで接続先ノードと操作を限定",
+            "just-in-time ノードアクセス (承認制)"
+          ],
+          "logs": [
+            "Session Manager CloudTrail (StartSession 等)"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "management",
+          "name": "Systems Manager (Session Manager サービス)",
+          "zone": "AWS",
+          "protocol": "HTTPS 443 / WebSocket",
+          "detail": "ID と IAM 権限・セッション設定 (アイドル時間・最大時間・ログ先・KMS・Run As) を確認し、SSM Agent に双方向の通信路を開くよう指示する。",
+          "security": [
+            "アイドルタイムアウト 15 分以下",
+            "最大セッション時間の設定",
+            "Run As (OS ユーザーの指定)"
+          ],
+          "logs": [
+            "セッション履歴 (コンソール)",
+            "セッション開始・終了の EventBridge 通知"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "gateway",
+          "name": "VPC インターフェイスエンドポイント (ssm / ssmmessages / ec2messages、任意で kms / logs / s3)",
+          "zone": "AWS",
+          "protocol": "HTTPS 443 (SSM Agent → エンドポイント、外向きのみ)",
+          "detail": "PrivateLink でノードと Systems Manager 間の通信を AWS 網内に限定する。エンドポイントの SG はノードのサブネットからの 443 を許可する。インターネットゲートウェイや NAT は不要。",
+          "security": [
+            "VPC エンドポイント (PrivateLink)"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "EC2 (SSM Agent、プライベートサブネット)",
+          "zone": "AWS",
+          "protocol": "SSM Agent からの外向き HTTPS 443 のみ (受信ポート不要)",
+          "detail": "SSM Agent が ssmmessages 経由でセッションのデータ通信路を確立し、ssm-user または Run As で指定した OS ユーザーでシェルを起動する。セッションの入出力をログ先へ送る。",
+          "security": [
+            "受信ポート (22 / 3389) を閉じる",
+            "ssm-user の管理者権限の見直し",
+            "インタラクティブコマンドで操作を限定",
+            "SSM Agent の自動更新"
+          ],
+          "logs": [
+            "セッションログ (S3)",
+            "セッションログ (CloudWatch Logs)"
+          ]
+        },
+        {
+          "id": "h7",
+          "kind": "workload",
+          "name": "業務システム (ポートフォワーディング先: RDP / DB 等)",
+          "zone": "AWS",
+          "protocol": "ポートフォワーディング (例: 3389、3306) — ノード上またはノード経由のリモートホスト",
+          "detail": "AWS-StartPortForwardingSession / AWS-StartPortForwardingSessionToRemoteHost で手元のポートを転送する。この経路の通信内容はセッションログに残らない。",
+          "security": [
+            "ポートフォワーディング・SSH の利用制限"
+          ],
+          "logs": []
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "アクセス制御",
+          "title": "IAM ポリシーで接続先ノードと操作を限定",
+          "detail": "ssm:StartSession の Resource を対象インスタンス ARN に、Condition で ssm:resourceTag/<キー> を使って絞る。ssm:TerminateSession / ResumeSession は arn:aws:ssm:*:*:session/${aws:userid}-* で自分のセッションに限定する。利用者には Session Manager の公式サンプル (エンドユーザー用) を基に作る。",
+          "level": "必須",
+          "setting": "IAM ポリシー: ssm:StartSession (Resource=インスタンス ARN / Condition ssm:resourceTag)、ssm:TerminateSession・ssm:ResumeSession (Resource=session/${aws:userid}-*)",
+          "threat": "権限のない担当者による本番サーバーへの接続、他人のセッションの乗っ取り・終了",
+          "factRef": "f-aws-ssm-22"
+        },
+        {
+          "id": "c2",
+          "layer": "ネットワーク",
+          "title": "受信ポート (22 / 3389) を閉じる",
+          "detail": "セキュリティグループから SSH / RDP / リモート PowerShell の受信ルールを削除し、踏み台サーバーと SSH 鍵の配布をやめる。",
+          "level": "必須",
+          "setting": "EC2 セキュリティグループの受信ルール: 22 / 3389 / 5985-5986 を削除",
+          "threat": "公開された管理ポートへの総当たり・脆弱性攻撃",
+          "factRef": "f-aws-ssm-01"
+        },
+        {
+          "id": "c3",
+          "layer": "ネットワーク",
+          "title": "VPC エンドポイント (PrivateLink)",
+          "detail": "com.amazonaws.<region>.ssm / ssmmessages / ec2messages を作り、KMS 暗号化・CloudWatch Logs・S3 へのログを使う場合は kms / logs / s3 も作る。エンドポイントの SG はノードのサブネットからの 443 を許可する。",
+          "level": "推奨",
+          "setting": "VPC > エンドポイント > インターフェイスエンドポイント (プライベート DNS 有効)",
+          "threat": "NAT 経由のインターネット出口を悪用した情報流出、インターネット経路での妨害",
+          "factRef": "f-aws-ssm-06"
+        },
+        {
+          "id": "c4",
+          "layer": "暗号化",
+          "title": "KMS によるセッションデータ暗号化",
+          "detail": "対称 KMS キーを作り、セッション設定の kmsKeyId に指定する。既定の TLS に加えてセッションデータを暗号化する。利用者 (kms:GenerateDataKey) とノードのインスタンスプロファイル (kms:Decrypt) の両方にキー使用権が必要。",
+          "level": "推奨",
+          "setting": "Session Manager > 設定 > KMS encryption、またはセッション設定ドキュメントの kmsKeyId",
+          "threat": "TLS 終端後のセッションデータの盗み見",
+          "factRef": "f-aws-ssm-12"
+        },
+        {
+          "id": "c5",
+          "layer": "監視・ログ",
+          "title": "セッションログの S3 保存 (暗号化)",
+          "detail": "セッションの入出力を S3 バケットへ保存する。既定は暗号化バケットへの送信。カスタマー管理キーで暗号化したバケットの場合はインスタンスプロファイルにキーの読み取り権を付ける。",
+          "level": "推奨",
+          "setting": "セッション設定: s3BucketName、s3KeyPrefix、s3EncryptionEnabled=true",
+          "threat": "不正操作の証跡が残らない・事後調査ができない",
+          "factRef": "f-aws-ssm-17"
+        },
+        {
+          "id": "c6",
+          "layer": "監視・ログ",
+          "title": "セッションログの CloudWatch Logs ストリーミング",
+          "detail": "コマンド・実行ユーザー ID・タイムスタンプを JSON で継続送信し、メトリクスフィルターで危険コマンドを検知する。SSM Agent 3.0.284.0 以上が必要。",
+          "level": "推奨",
+          "setting": "セッション設定: cloudWatchLogGroupName、cloudWatchEncryptionEnabled=true、cloudWatchStreamingEnabled=true",
+          "threat": "セッション中の不正操作の検知遅れ",
+          "factRef": "f-aws-ssm-18"
+        },
+        {
+          "id": "c7",
+          "layer": "アクセス制御",
+          "title": "アイドルタイムアウト 15 分以下",
+          "detail": "既定は 20 分。1〜60 分で設定でき、15 分以下が推奨される例がある。ウィンドウのリサイズや再接続でもタイマーはリセットされる。",
+          "level": "推奨",
+          "setting": "セッション設定: idleSessionTimeout (分)",
+          "threat": "放置されたセッションの第三者による悪用",
+          "factRef": "f-aws-ssm-15"
+        },
+        {
+          "id": "c8",
+          "layer": "アクセス制御",
+          "title": "最大セッション時間の設定",
+          "detail": "既定では上限がない。1〜1,440 分で上限を設ける。",
+          "level": "推奨",
+          "setting": "セッション設定: maxSessionDuration (分)",
+          "threat": "長時間開きっぱなしのセッションの悪用",
+          "factRef": "f-aws-ssm-16"
+        },
+        {
+          "id": "c9",
+          "layer": "アクセス制御",
+          "title": "Run As (OS ユーザーの指定)",
+          "detail": "既定の ssm-user (Linux / macOS では sudoers に追加) ではなく、IAM エンティティのタグ SSMSessionRunAs で指定した OS / ドメインユーザーで起動させる。root は使えない。",
+          "level": "推奨",
+          "setting": "セッション設定: runAsEnabled=true、runAsDefaultUser、IAM ユーザー / ロールのタグ SSMSessionRunAs",
+          "threat": "全員が同じ管理者権限アカウントで操作し、OS 上で個人を追えない",
+          "factRef": "f-aws-ssm-09"
+        },
+        {
+          "id": "c10",
+          "layer": "アクセス制御",
+          "title": "ssm-user の管理者権限の見直し",
+          "detail": "ssm-user は Linux / macOS で /etc/sudoers、Windows で Administrators に入る。管理コマンドが不要な利用者向けには権限を外す。",
+          "level": "任意",
+          "setting": "ノード上の /etc/sudoers.d または Administrators グループから ssm-user を外す",
+          "threat": "保守担当による過剰な権限の行使",
+          "factRef": "f-aws-ssm-11"
+        },
+        {
+          "id": "c11",
+          "layer": "アクセス制御",
+          "title": "インタラクティブコマンドで操作を限定",
+          "detail": "sessionType が InteractiveCommands の Session ドキュメントで実行できるコマンドとパラメータを定め、IAM でそのドキュメントだけを許可する (CLI から起動するセッションのみ)。",
+          "level": "任意",
+          "setting": "SSM ドキュメント (documentType=Session、sessionType=InteractiveCommands) + IAM の ssm:StartSession の Resource にドキュメント ARN",
+          "threat": "定型作業の担当者による任意コマンドの実行",
+          "factRef": "f-aws-ssm-24"
+        },
+        {
+          "id": "c12",
+          "layer": "ID・認証",
+          "title": "just-in-time ノードアクセス (承認制)",
+          "detail": "承認ポリシーで期間限定のアクセスを与える。移行時は利用者から StartSession の権限を外し、just-in-time 用の権限を付ける。",
+          "level": "任意",
+          "setting": "Systems Manager 統合コンソール > Just-in-time node access > 承認ポリシー",
+          "threat": "常時付与された権限の悪用",
+          "factRef": "f-aws-ssm-27"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "セッション開始の通知 (EventBridge)",
+          "detail": "CloudTrail 経由の StartSession / ResumeSession / TerminateSession を EventBridge ルールで受けて SNS 等へ通知する。セッション内の exit など API を伴わない操作は検知できない。",
+          "level": "推奨",
+          "setting": "EventBridge ルール: AWS のサービス=Systems Manager、イベントタイプ=AWS API Call through CloudTrail、操作=StartSession",
+          "threat": "時間外・想定外の本番接続の見逃し",
+          "factRef": "f-aws-ssm-19"
+        },
+        {
+          "id": "c14",
+          "layer": "運用・鍵管理",
+          "title": "SSM Agent の自動更新",
+          "detail": "新機能・修正は新しい SSM Agent で提供されるため、エージェントの更新を自動化する (KMS 暗号化 2.3.539.0 以上、ポートフォワーディング / SSH 3.0.222.0 以上、ストリーミング 3.0.284.0 以上など機能ごとに最低版がある)。",
+          "level": "推奨",
+          "setting": "Systems Manager > 高速セットアップ / ステートマネージャーで SSM Agent 自動更新",
+          "threat": "古いエージェントの不具合・機能不足によるログ欠落",
+          "factRef": "f-aws-ssm-32"
+        },
+        {
+          "id": "c15",
+          "layer": "データ保護",
+          "title": "機密入力をセッションログに残さない",
+          "detail": "パスワード入力時は stty -echo; read passwd; stty echo; (Linux) や Read-Host -AsSecureString (PowerShell) を使い、ログに平文を残さない。",
+          "level": "推奨",
+          "setting": "運用手順 (作業手順書に記載)",
+          "threat": "セッションログ経由のパスワード漏えい",
+          "factRef": "f-aws-ssm-26"
+        },
+        {
+          "id": "c16",
+          "layer": "アクセス制御",
+          "title": "ポートフォワーディング・SSH の利用制限",
+          "detail": "ポートフォワーディングと SSH 経由のセッションはセッションログが取れない。必要な担当者・ノードだけに AWS-StartPortForwardingSession 等のドキュメントや AWS-StartSSHSession を IAM で許可する。",
+          "level": "推奨",
+          "setting": "IAM ポリシー: ssm:StartSession の Resource に arn:aws:ssm:<region>::document/AWS-StartPortForwardingSession など許可ドキュメントを列挙",
+          "threat": "ログの残らない経路での操作・データ持ち出し",
+          "factRef": "f-aws-ssm-03"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "セッションログ (S3)",
+          "service": "Amazon S3",
+          "hop": "h6",
+          "records": "セッション中に入力したコマンドとその出力 (セッション設定に依存)。Linux / macOS では screen ユーティリティがないと切れる場合がある。",
+          "answers": [
+            "誰のセッションで何のコマンドが実行され、何が出力されたか"
+          ],
+          "enable": "Session Manager > 設定 > S3 logging を有効化 (またはセッション設定ドキュメントの s3BucketName)。インスタンスプロファイルに S3 書き込み権限が必要。",
+          "defaultOn": false,
+          "retention": "S3 バケットのライフサイクル設定に従う",
+          "factRef": "f-aws-ssm-17"
+        },
+        {
+          "id": "l2",
+          "name": "セッションログ (CloudWatch Logs)",
+          "service": "CloudWatch Logs",
+          "hop": "h6",
+          "records": "アップロード方式: セッション終了時に入出力を送る。ストリーミング方式: 実行コマンド・実行したユーザー ID・タイムスタンプを JSON で継続送信 (インタラクティブコマンドは対象外)。",
+          "answers": [
+            "セッション中にどのコマンドが実行されたか (ほぼリアルタイム)",
+            "危険コマンドの実行を検知できたか"
+          ],
+          "enable": "Session Manager > 設定 > CloudWatch logging を有効化し Upload / Stream を選ぶ。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う (既定は無期限、1 日〜で変更可)",
+          "factRef": "f-aws-ssm-18"
+        },
+        {
+          "id": "l3",
+          "name": "Session Manager CloudTrail (StartSession 等)",
+          "service": "AWS CloudTrail",
+          "hop": "h3",
+          "records": "StartSession / ResumeSession / TerminateSession などの API 呼び出し (呼び出し元 ID、送信元 IP、対象ノード、ドキュメント名、日時)",
+          "answers": [
+            "誰が・いつ・どこから・どのノードにセッションを開始したか"
+          ],
+          "enable": "イベント履歴は既定で有効。長期保存は証跡を作る。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で S3 に長期保存。",
+          "factRef": "f-aws-ssm-20"
+        },
+        {
+          "id": "l4",
+          "name": "セッション履歴 (コンソール)",
+          "service": "Systems Manager コンソール",
+          "hop": "h4",
+          "records": "現在と完了済みのセッション (ユーザー、ノード、開始・終了時刻、状態)。過去 30 日の接続レポートを作れる。",
+          "answers": [
+            "直近 30 日に誰がどのノードに接続したか"
+          ],
+          "enable": "既定で記録される。",
+          "defaultOn": true,
+          "retention": "接続レポートは過去 30 日分",
+          "factRef": "f-aws-ssm-30"
+        },
+        {
+          "id": "l5",
+          "name": "セッション開始・終了の EventBridge 通知",
+          "service": "Amazon EventBridge (→ SNS など)",
+          "hop": "h4",
+          "records": "CloudTrail 経由で届く StartSession / ResumeSession / TerminateSession の API イベント。セッション内の exit など API を伴わない操作は含まない。",
+          "answers": [
+            "本番ノードへの接続が今始まったか (即時通知)"
+          ],
+          "enable": "EventBridge ルール (Systems Manager、AWS API Call through CloudTrail、操作名を指定) を作る。",
+          "defaultOn": false,
+          "retention": "EventBridge 自体は保存しない。送り先に従う。",
+          "factRef": "f-aws-ssm-19"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "EC2 に Systems Manager の権限を付与",
+          "detail": "Default Host Management Configuration を使うか、AmazonSSMManagedInstanceCore を含むインスタンスプロファイルを付ける。S3 / CloudWatch Logs / KMS を使う場合は追加権限を付ける。",
+          "console": "Systems Manager > 高速セットアップ > Default Host Management Configuration、または EC2 > インスタンス > アクション > セキュリティ > IAM ロールを変更",
+          "cli": "aws iam attach-role-policy --role-name EC2-SSM-Role --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore ; aws ec2 associate-iam-instance-profile --instance-id i-0123456789abcdef0 --iam-instance-profile Name=EC2-SSM-Profile",
+          "security": "管理ポリシーは広めのため、必要に応じてセッション用だけのカスタムロールに絞る。",
+          "factRef": "f-aws-ssm-23"
+        },
+        {
+          "no": 2,
+          "title": "VPC エンドポイントを作成",
+          "detail": "ssm、ssmmessages、ec2messages (必要に応じて kms、logs、s3) のインターフェイスエンドポイントをプライベートサブネットに作る。",
+          "console": "VPC コンソール > エンドポイント > エンドポイントを作成 (AWS のサービス、プライベート DNS 名を有効化)",
+          "cli": "aws ec2 create-vpc-endpoint --vpc-id vpc-0123456789abcdef0 --vpc-endpoint-type Interface --service-name com.amazonaws.ap-northeast-1.ssmmessages --subnet-ids subnet-0123456789abcdef0 --security-group-ids sg-0123456789abcdef0 --private-dns-enabled",
+          "security": "エンドポイントの SG はノードのサブネットからの 443 だけ許可する。ssm と ec2messages も同様に作る。",
+          "factRef": "f-aws-ssm-33"
+        },
+        {
+          "no": 3,
+          "title": "EC2 の管理ポートを閉じる",
+          "detail": "セキュリティグループから 22 / 3389 の受信ルールを削除する。",
+          "console": "EC2 > セキュリティグループ > インバウンドルールを編集",
+          "cli": "aws ec2 revoke-security-group-ingress --group-id sg-0aaaaaaaaaaaaaaaa --protocol tcp --port 22 --cidr 0.0.0.0/0",
+          "security": "削除前に Session Manager で接続できることを確認する。",
+          "factRef": "f-aws-ssm-01"
+        },
+        {
+          "no": 4,
+          "title": "セッション暗号化用の KMS キーを作成",
+          "detail": "対称キーを作り、キーポリシーで利用者ロールとインスタンスロールに使用を許可する。",
+          "console": "KMS > カスタマー管理型のキー > キーの作成 (対称、暗号化と復号)",
+          "cli": "aws kms create-key --description \"Session Manager session data\" --key-spec SYMMETRIC_DEFAULT --key-usage ENCRYPT_DECRYPT",
+          "security": "キー管理者とキー利用者を分ける。",
+          "factRef": "f-aws-ssm-12"
+        },
+        {
+          "no": 5,
+          "title": "セッション設定 (ログ・暗号化・タイムアウト・Run As)",
+          "detail": "SSM-SessionManagerRunShell ドキュメントで s3BucketName、cloudWatchLogGroupName、cloudWatchStreamingEnabled、kmsKeyId、runAsEnabled、idleSessionTimeout、maxSessionDuration を設定する。",
+          "console": "Systems Manager > Session Manager > 設定 > 編集",
+          "cli": "aws ssm update-document --name SSM-SessionManagerRunShell --content file://SessionManagerRunShell.json --document-version '$LATEST'",
+          "security": "設定ドキュメントの更新権限 (ssm:UpdateDocument) は管理者だけに与える。",
+          "factRef": "f-aws-ssm-34"
+        },
+        {
+          "no": 6,
+          "title": "利用者の IAM ポリシーを作成",
+          "detail": "公式サンプルを基に、接続できるノード (タグ) と自分のセッションだけを終了できる権限を作り、IAM Identity Center の許可セット等に付ける。",
+          "console": "IAM > ポリシー > ポリシーの作成 (JSON)",
+          "cli": "aws iam create-policy --policy-name SSM-Session-Prod-Operators --policy-document file://ssm-session-policy.json",
+          "security": "ssm:StartSession を Resource \"*\" で許可しない。",
+          "factRef": "f-aws-ssm-22"
+        },
+        {
+          "no": 7,
+          "title": "プラグインを入れてセッションを開始",
+          "detail": "管理者端末に Session Manager プラグインを導入し、CLI でセッションを開く。",
+          "console": "Systems Manager > Session Manager > セッションの開始",
+          "cli": "aws ssm start-session --target i-0123456789abcdef0",
+          "security": "AWS CLI は一時認証情報 (aws sso login 等) で実行する。",
+          "factRef": "f-aws-ssm-31"
+        },
+        {
+          "no": 8,
+          "title": "(必要時) ポートフォワーディング",
+          "detail": "RDP などを手元のポートへ転送する。",
+          "console": "-",
+          "cli": "aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"3389\"],\"localPortNumber\":[\"56789\"]}'",
+          "security": "この経路はセッションログが残らないため、許可する利用者を絞り CloudTrail で開始を監視する。",
+          "factRef": "f-aws-ssm-25"
+        },
+        {
+          "no": 9,
+          "title": "セッション開始の通知ルール",
+          "detail": "StartSession を EventBridge で受けて SNS へ通知する。",
+          "console": "EventBridge > ルール > 作成 (Systems Manager / AWS API Call through CloudTrail / StartSession)",
+          "cli": "aws events put-rule --name ssm-start-session --event-pattern '{\"source\":[\"aws.ssm\"],\"detail-type\":[\"AWS API Call via CloudTrail\"],\"detail\":{\"eventName\":[\"StartSession\"]}}'",
+          "security": "CloudTrail の証跡がない場合でも管理イベントは EventBridge に届くが、長期保存には証跡が必要。",
+          "factRef": "f-aws-ssm-19"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "管理ポートの公開による侵入",
+          "impact": "SSH / RDP への総当たりや脆弱性攻撃でサーバーが乗っ取られる。",
+          "mitigations": [
+            "c2",
+            "c3"
+          ]
+        },
+        {
+          "threat": "権限の広すぎる IAM による本番ノードへの不正接続",
+          "impact": "担当外の利用者が本番データを操作する。",
+          "mitigations": [
+            "c1",
+            "c12",
+            "c11"
+          ]
+        },
+        {
+          "threat": "セッション中の不正操作の証跡欠落",
+          "impact": "誰が何をしたか追えず、事後調査ができない。",
+          "mitigations": [
+            "c5",
+            "c6",
+            "c13",
+            "c9"
+          ]
+        },
+        {
+          "threat": "放置セッションの悪用",
+          "impact": "席を外した管理者の端末から第三者が操作する。",
+          "mitigations": [
+            "c7",
+            "c8"
+          ]
+        },
+        {
+          "threat": "ログの残らないポートフォワーディング・SSH 経由の操作",
+          "impact": "監査をすり抜けてデータを持ち出される。",
+          "mitigations": [
+            "c16",
+            "c13"
+          ]
+        },
+        {
+          "threat": "セッションログからの機密情報漏えい",
+          "impact": "ログ閲覧者にパスワードが知られる。",
+          "mitigations": [
+            "c15",
+            "c4",
+            "c5"
+          ]
+        },
+        {
+          "threat": "共通の管理者アカウント (ssm-user) による過剰権限",
+          "impact": "OS 上で個人を特定できず、誤操作の影響が広がる。",
+          "mitigations": [
+            "c9",
+            "c10"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "ポートフォワーディングと SSH 経由のセッションはセッションログ (S3 / CloudWatch Logs) を取れない。",
+          "factRef": "f-aws-ssm-03"
+        },
+        {
+          "text": "旧 Session Manager コンソールページは 2026-12-31 に廃止され、Systems Manager 統合コンソールへ移る (セッション開始・履歴・設定は引き続き可能)。",
+          "factRef": "f-aws-ssm-04"
+        },
+        {
+          "text": "アイドルタイムアウトは 1〜60 分 (既定 20 分)。最大セッション時間は 1〜1,440 分 (既定は上限なし)。",
+          "factRef": "f-aws-ssm-35"
+        },
+        {
+          "text": "CloudWatch Logs へのストリーミングはインタラクティブコマンドのセッションでは使えない。",
+          "factRef": "f-aws-ssm-36"
+        },
+        {
+          "text": "Run As では OS の root ユーザーを使えない。",
+          "factRef": "f-aws-ssm-10"
+        },
+        {
+          "text": "EventBridge で検知できるのは API 呼び出しだけで、セッション内の exit など API を伴わない操作は検知できない。",
+          "factRef": "f-aws-ssm-19"
+        },
+        {
+          "text": "SSM Agent 3.3.40.0 以降は ec2messages ではなく ssmmessages エンドポイントを優先して使う。",
+          "factRef": "f-aws-ssm-08"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-ssm-01",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "anchor": "Session Manager provides secure node management without the need to open inbound ports, maintain bastion hosts, or manage SSH keys.",
+          "ja": "受信ポート・踏み台・SSH 鍵なしでノードを安全に管理できる。"
+        },
+        {
+          "id": "f-aws-ssm-03",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "anchor": "Logging isn't available for Session Manager sessions that connect through port forwarding or SSH.",
+          "ja": "ポートフォワーディングと SSH のセッションはログを取れない。"
+        },
+        {
+          "id": "f-aws-ssm-04",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "anchor": "The Session Manager legacy page will be deprecated on December 31, 2026.",
+          "ja": "旧 Session Manager ページは 2026-12-31 に廃止される。"
+        },
+        {
+          "id": "f-aws-ssm-06",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-getting-started-privatelink.html",
+          "anchor": "AWS PrivateLink restricts all network traffic between your managed nodes, Systems Manager, and Amazon EC2 to the Amazon network.",
+          "ja": "PrivateLink でノード・Systems Manager・EC2 間の通信を Amazon の網内に限定できる。"
+        },
+        {
+          "id": "f-aws-ssm-08",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html",
+          "anchor": "Beginning with version 3.3.40.0 of SSM Agent, Systems Manager began using the ssmmessages:* endpoint (Amazon Message Gateway Service) whenever available instead of the ec2messages:* endpoint (Amazon Message Delivery Service).",
+          "ja": "SSM Agent 3.3.40.0 以降は可能なら ec2messages ではなく ssmmessages を使う。"
+        },
+        {
+          "id": "f-aws-ssm-09",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-run-as.html",
+          "anchor": "By default, Session Manager authenticates connections using the credentials of the system-generated ssm-user account that is created on a managed node.",
+          "ja": "既定ではノード上に自動作成される ssm-user で接続する。"
+        },
+        {
+          "id": "f-aws-ssm-10",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-run-as.html",
+          "anchor": "Session Manager does not support using an operating system's root user account to authenticate connections.",
+          "ja": "Run As で OS の root ユーザーは使えない。"
+        },
+        {
+          "id": "f-aws-ssm-11",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-getting-started-ssm-user-permissions.html",
+          "anchor": "the agent creates a local user account called ssm-user and adds it to /etc/sudoers (Linux and macOS) or to the Administrators group (Windows).",
+          "ja": "ssm-user は Linux / macOS で sudoers、Windows で Administrators に追加される。"
+        },
+        {
+          "id": "f-aws-ssm-12",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-enable-encryption.html",
+          "anchor": "To encrypt Session Manager session data, create a symmetric KMS key using AWS KMS.",
+          "ja": "セッションデータの暗号化には対称 KMS キーを使う。"
+        },
+        {
+          "id": "f-aws-ssm-15",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html",
+          "anchor": "Some professional computing security agencies recommend setting idle session timeouts to a maximum of 15 minutes.",
+          "ja": "アイドルタイムアウトを最大 15 分にするよう勧めるセキュリティ機関がある。"
+        },
+        {
+          "id": "f-aws-ssm-16",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-max-timeout.html",
+          "anchor": "By default, sessions do not have a maximum duration.",
+          "ja": "既定ではセッションに最大時間はない。"
+        },
+        {
+          "id": "f-aws-ssm-17",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-s3.html",
+          "anchor": "The default option is for logs to be sent to an encrypted Amazon S3 bucket.",
+          "ja": "S3 へのログは既定で暗号化バケットへ送る設定。"
+        },
+        {
+          "id": "f-aws-ssm-18",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-cwl-streaming.html",
+          "anchor": "such as the commands a user has run in a session, the ID of the user who ran the commands",
+          "ja": "ストリーミングでは実行コマンドと実行したユーザー ID などが記録される。"
+        },
+        {
+          "id": "f-aws-ssm-19",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-auditing.html",
+          "anchor": "Actions that take place within a session, such as an exit command, that don't make an API call aren't detected by EventBridge.",
+          "ja": "API を伴わないセッション内の操作 (exit など) は EventBridge で検知できない。"
+        },
+        {
+          "id": "f-aws-ssm-20",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-cloudtrail-logs.html",
+          "anchor": "calls to the CreateMaintenanceWindows, PutInventory, SendCommand, and StartSession actions generate entries in the CloudTrail log files.",
+          "ja": "StartSession などの呼び出しは CloudTrail に記録される。"
+        },
+        {
+          "id": "f-aws-ssm-22",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/getting-started-restrict-access-quickstart.html",
+          "anchor": "These policies provide end users the ability to start a session to a particular managed node and the ability to end only their own sessions.",
+          "ja": "サンプルポリシーは特定ノードへのセッション開始と、自分のセッションだけの終了を許す。"
+        },
+        {
+          "id": "f-aws-ssm-23",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-getting-started-instance-profile.html",
+          "anchor": "If an instance profile that contains the AWS managed policy AmazonSSMManagedInstanceCore is already attached to your instances, the required permissions for Session Manager are already provided.",
+          "ja": "AmazonSSMManagedInstanceCore を含むインスタンスプロファイルがあれば必要な権限は揃っている。"
+        },
+        {
+          "id": "f-aws-ssm-24",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-restrict-command-access.html",
+          "anchor": "the sessionType of the document must be InteractiveCommands.",
+          "ja": "コマンドを限定する Session ドキュメントは sessionType を InteractiveCommands にする。"
+        },
+        {
+          "id": "f-aws-ssm-25",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html",
+          "anchor": "To start a Session Manager port forwarding session, version 2.3.672.0 or later of SSM Agent must be installed on the managed node.",
+          "ja": "ポートフォワーディングのセッション手順では SSM Agent 2.3.672.0 以上が必要と記載されている。"
+        },
+        {
+          "id": "f-aws-ssm-26",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging.html",
+          "anchor": "To prevent sensitive data, such as passwords, from being viewed in your session logs we recommend using the following commands when entering sensitive data during a session.",
+          "ja": "パスワード等をセッションログに残さないための入力方法が推奨されている。"
+        },
+        {
+          "id": "f-aws-ssm-27",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-just-in-time-node-access-moving-from-session-manager.html",
+          "anchor": "This includes adding the required permissions for just-in-time node access to identities, and removing permission for the StartSession API operation for Session Manager.",
+          "ja": "just-in-time へ移行するには StartSession 権限を外し、just-in-time 用権限を付ける。"
+        },
+        {
+          "id": "f-aws-ssm-28",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "anchor": "You can use either an interactive browser-based shell or the AWS Command Line Interface (AWS CLI).",
+          "ja": "ブラウザベースのシェルか AWS CLI で使える。"
+        },
+        {
+          "id": "f-aws-ssm-30",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging.html",
+          "anchor": "Generate a report showing details of every connection made to your managed nodes using Session Manager over the past 30 days.",
+          "ja": "過去 30 日の全接続の詳細レポートを作れる。"
+        },
+        {
+          "id": "f-aws-ssm-31",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "anchor": "Session Manager provides support for Windows, Linux, and macOS from a single tool.",
+          "ja": "Windows・Linux・macOS を 1 つのツールで扱える。"
+        },
+        {
+          "id": "f-aws-ssm-32",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-prerequisites.html",
+          "anchor": "we recommend that you automate the process of keeping SSM Agent up to date on your machines.",
+          "ja": "SSM Agent の更新を自動化することが推奨されている。"
+        },
+        {
+          "id": "f-aws-ssm-33",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html",
+          "anchor": "The security group attached to the VPC endpoint must allow incoming connections on port 443 from the private subnet of the managed instance.",
+          "ja": "VPC エンドポイントの SG はノードのプライベートサブネットからの 443 を許可する必要がある。"
+        },
+        {
+          "id": "f-aws-ssm-34",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/getting-started-create-preferences-cli.html",
+          "anchor": "Documents used to set Session Manager preferences must have a sessionType of Standard_Stream.",
+          "ja": "セッション設定用ドキュメントの sessionType は Standard_Stream にする。"
+        },
+        {
+          "id": "f-aws-ssm-35",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-max-timeout.html",
+          "anchor": "The value you specify for maximum session duration must be between 1 and 1,440 minutes.",
+          "ja": "最大セッション時間は 1〜1,440 分で指定する。"
+        },
+        {
+          "id": "f-aws-ssm-36",
+          "url": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging-cwl-streaming.html",
+          "anchor": "Streaming session data isn't supported for interactive commands.",
+          "ja": "インタラクティブコマンドではセッションデータのストリーミングは使えない。"
+        }
+      ]
+    },
+    {
+      "id": "aws-ec2-instance-connect-endpoint",
+      "cloud": "AWS",
+      "name": "EC2 Instance Connect Endpoint (管理者アクセス)",
+      "category": "管理者アクセス",
+      "summary": "管理者端末の AWS CLI (open-tunnel / ssh) やコンソールから、IAM 認証付きのプライベートトンネルで VPC のサブネットに置いた EC2 Instance Connect Endpoint (EICE) へ入り、そこからプライベートサブネットの EC2 へ SSH / RDP で接続する。EC2 にパブリック IP・踏み台・インターネットゲートウェイは不要。誰がどのインスタンスのどのポートに何秒までつなげるかを IAM の条件キーで決め、接続試行は CloudTrail の OpenTunnel イベントに残る。",
+      "useCases": [
+        "SSM Agent を入れられない・使えない EC2 に、踏み台なしで SSH / RDP する",
+        "既存の SSH / RDP 運用 (鍵・OS 認証) を保ったまま、公開 IP と踏み台をなくす",
+        "保守ベンダーに接続先 IP・ポート・時間を絞った一時的な管理アクセスを渡す"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "AWS CLI v2 (ec2-instance-connect open-tunnel / ssh) + SSH クライアント / RDP クライアント",
+          "note": "RDP は open-tunnel でローカルポートを開き、RDP クライアントで localhost:<ポート> へ接続する。",
+          "factRef": "f-aws-eice-20"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "AWS CLI v2 + SSH クライアント / RDP クライアント",
+          "note": "Windows と同じ。",
+          "factRef": "f-aws-eice-19"
+        },
+        {
+          "device": "linux",
+          "support": "可",
+          "client": "AWS CLI v2 + SSH クライアント",
+          "note": "ssh の ProxyCommand に open-tunnel を指定するか、aws ec2-instance-connect ssh --connection-type eice を使う。",
+          "factRef": "f-aws-eice-19"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "ブラウザの EC2 コンソール",
+          "note": "コンソールの接続画面から EICE を使えるが、モバイル端末での動作可否は公式に明記なし。",
+          "factRef": "f-aws-eice-07"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "ブラウザの EC2 コンソール",
+          "note": "iOS と同じく公式の明記なし。",
+          "factRef": "f-aws-eice-07"
+        },
+        {
+          "device": "browser",
+          "support": "条件付き",
+          "client": "EC2 コンソール (EC2 Instance Connect の接続画面)",
+          "note": "コンソールで Max tunnel duration を IAM 認証情報の有効期間より短く設定する。認証情報が切れてもトンネルは最大時間まで続くため、作業後はブラウザのページを閉じる。",
+          "factRef": "f-aws-eice-07"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "社内 LAN の管理端末 (AWS CLI v2)",
+          "note": "EICE サービスへの到達はインターネット経由。DX / VPN 経由で EICE サービスに私設接続する方法は公式に確認できず (notes 参照)。",
+          "factRef": "f-aws-eice-01"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "人が操作する管理者アクセスの方式。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "管理者端末 (AWS CLI v2 / コンソール)",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "一時認証情報で OpenTunnel を呼び、端末のローカルポート (または ssh の ProxyCommand) にトンネルを用意する。",
+          "security": [
+            "IAM の OpenTunnel を条件キーで限定"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "EICE サービスへの TLS (WebSocket) トンネル",
+          "detail": "端末から EC2 Instance Connect Endpoint サービスへ、IAM の認証情報でプライベートトンネルを張る。トラフィックは VPC に入る前に認証・認可される。",
+          "security": [
+            "送信元 IP による OpenTunnel の制限"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "identity",
+          "name": "IAM (OpenTunnel の認可)",
+          "zone": "AWS",
+          "protocol": "SigV4",
+          "detail": "ec2-instance-connect:OpenTunnel を remotePort・privateIpAddress・maxTunnelDuration・aws:SourceIp で評価する。接続試行は成功・失敗とも CloudTrail に記録される。",
+          "security": [
+            "IAM の OpenTunnel を条件キーで限定",
+            "送信元 IP による OpenTunnel の制限",
+            "トンネル最大時間を短くする"
+          ],
+          "logs": [
+            "EICE CloudTrail (OpenTunnel)",
+            "OpenTunnel の EventBridge 通知"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "EC2 Instance Connect Endpoint (サブネット内の ENI)",
+          "zone": "AWS",
+          "protocol": "TCP (識別情報付き TCP プロキシ)",
+          "detail": "サブネットに作られた ENI が VPC への入口になる。エンドポイントの SG の受信ルールに関係なく EICE サービスからの通信は届くため、誰が使えるかは IAM で決め、出口は SG のアウトバウンドで対象ポートに絞る。クライアント IP 保持をオンにすると送信元が利用者の IP になる。",
+          "security": [
+            "エンドポイント SG のアウトバウンドを限定",
+            "クライアント IP 保持"
+          ],
+          "logs": [
+            "EICE CloudTrail (作成・変更・削除)",
+            "VPC フローログ (EICE の ENI)"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "workload",
+          "name": "EC2 (プライベートサブネット、パブリック IP なし)",
+          "zone": "AWS",
+          "protocol": "SSH TCP 22 / RDP TCP 3389",
+          "detail": "インスタンスの SG はエンドポイントの SG を送信元に指定して 22 / 3389 を許可する。OS 側は SSH 鍵や EC2 Instance Connect の一時公開鍵、Windows のパスワードで認証する。",
+          "security": [
+            "インスタンス SG はエンドポイント SG からのみ許可",
+            "パブリック IP を持たせない",
+            "SSH 鍵の管理 (EC2 Instance Connect の一時鍵)"
+          ],
+          "logs": [
+            "VPC フローログ (EICE の ENI)"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "アクセス制御",
+          "title": "IAM の OpenTunnel を条件キーで限定",
+          "detail": "ec2-instance-connect:OpenTunnel の Resource を特定の EICE ARN にし、Condition で ec2-instance-connect:remotePort (22 / 3389)、ec2-instance-connect:privateIpAddress (対象 CIDR) を指定する。Resource \"*\" の全エンドポイント許可は避ける。",
+          "level": "必須",
+          "setting": "IAM ポリシー: Action=ec2-instance-connect:OpenTunnel、Condition NumericEquals ec2-instance-connect:remotePort、IpAddress ec2-instance-connect:privateIpAddress",
+          "threat": "許可されていないインスタンス・ポートへの接続",
+          "factRef": "f-aws-eice-10"
+        },
+        {
+          "id": "c2",
+          "layer": "ネットワーク",
+          "title": "送信元 IP による OpenTunnel の制限",
+          "detail": "aws:SourceIp 条件で会社の出口 IP からの OpenTunnel だけを許可する。範囲外からは Access Denied になる。",
+          "level": "推奨",
+          "setting": "IAM ポリシー Condition: IpAddress aws:SourceIp=<会社の出口 IP>",
+          "threat": "盗まれた認証情報による社外からの接続",
+          "factRef": "f-aws-eice-13"
+        },
+        {
+          "id": "c3",
+          "layer": "ネットワーク",
+          "title": "インスタンス SG はエンドポイント SG からのみ許可",
+          "detail": "インスタンスの受信ルールで送信元をエンドポイントの SG にし、他の SSH / RDP 受信ルールを置かない。そうすればインスタンスはエンドポイントからの SSH だけを受ける。",
+          "level": "必須",
+          "setting": "インスタンス SG の受信: TCP 22 / 3389、送信元=エンドポイント SG ID",
+          "threat": "VPC 内の他ホストや外部からの直接 SSH / RDP",
+          "factRef": "f-aws-eice-24"
+        },
+        {
+          "id": "c4",
+          "layer": "ネットワーク",
+          "title": "エンドポイント SG のアウトバウンドを限定",
+          "detail": "エンドポイント SG の送信先をインスタンス SG (または VPC CIDR) の 22 / 3389 だけにする。受信ルールは EICE サービスからの通信を止められない点に注意する。",
+          "level": "推奨",
+          "setting": "エンドポイント SG の送信: TCP 22 / 3389、送信先=インスタンス SG ID",
+          "threat": "エンドポイントを経由した想定外ポートへの到達",
+          "factRef": "f-aws-eice-14"
+        },
+        {
+          "id": "c5",
+          "layer": "ネットワーク",
+          "title": "パブリック IP を持たせない",
+          "detail": "EICE を使えばインスタンスにパブリック IPv4 / IPv6 アドレスも VPC のインターネットゲートウェイも不要。サブネットの自動割り当てを無効にする。",
+          "level": "推奨",
+          "setting": "サブネット設定: パブリック IPv4 アドレスの自動割り当て=無効、起動テンプレートでパブリック IP なし",
+          "threat": "インターネットから直接到達できるインスタンスへの攻撃",
+          "factRef": "f-aws-eice-25"
+        },
+        {
+          "id": "c6",
+          "layer": "監視・ログ",
+          "title": "OpenTunnel の監視と通知",
+          "detail": "接続試行は CloudTrail の管理イベント (eventName=OpenTunnel) に残る。EventBridge ルールで通知し、想定外の利用者・時間帯・接続先を検知する。",
+          "level": "推奨",
+          "setting": "EventBridge ルール: detail.eventSource=ec2-instance-connect.amazonaws.com、detail.eventName=OpenTunnel",
+          "threat": "不正な管理アクセスの見逃し",
+          "factRef": "f-aws-eice-16"
+        },
+        {
+          "id": "c7",
+          "layer": "アクセス制御",
+          "title": "トンネル最大時間を短くする",
+          "detail": "ec2-instance-connect:maxTunnelDuration で上限 (1〜3,600 秒) を決める。3,600 秒未満にした場合は接続時に --max-tunnel-duration の指定が必要。IAM 認証情報が切れてもトンネルは上限まで続く。",
+          "level": "推奨",
+          "setting": "IAM ポリシー Condition: NumericLessThanEquals ec2-instance-connect:maxTunnelDuration=<秒>",
+          "threat": "認証情報の失効後も続く長時間セッションの悪用",
+          "factRef": "f-aws-eice-07"
+        },
+        {
+          "id": "c8",
+          "layer": "ID・認証",
+          "title": "SSH 鍵の管理 (EC2 Instance Connect の一時鍵)",
+          "detail": "Linux は自前の鍵ペアか EC2 Instance Connect (一時公開鍵をメタデータへ 60 秒だけ置く) で認証する。ec2-instance-connect:SendSSHPublicKey は ec2:osuser 条件で OS ユーザーを限定する。",
+          "level": "推奨",
+          "setting": "IAM ポリシー: ec2-instance-connect:SendSSHPublicKey + Condition ec2:osuser",
+          "threat": "長期の SSH 秘密鍵の漏えい・共有",
+          "factRef": "f-aws-eice-22"
+        },
+        {
+          "id": "c9",
+          "layer": "監視・ログ",
+          "title": "クライアント IP 保持",
+          "detail": "オンにするとインスタンスに届く送信元が利用者の IP になり、OS のログで接続元を追える。IPv4 エンドポイントのみで、同じ VPC 内のインスタンス限定、Transit Gateway 経由では使えない。オフ (既定) では送信元はエンドポイント ENI の IP。",
+          "level": "任意",
+          "setting": "create-instance-connect-endpoint の --preserve-client-ip",
+          "threat": "OS ログ上で接続元を特定できない",
+          "factRef": "f-aws-eice-26"
+        },
+        {
+          "id": "c10",
+          "layer": "アクセス制御",
+          "title": "EICE の作成・削除権限を限定",
+          "detail": "ec2:CreateInstanceConnectEndpoint 等の権限をネットワーク管理者に限り、ec2:SubnetID 条件や aws:ResourceTag で作成できるサブネットを絞る。勝手に入口を増やされないようにする。",
+          "level": "推奨",
+          "setting": "IAM ポリシー: ec2:CreateInstanceConnectEndpoint / ModifyInstanceConnectEndpoint / DeleteInstanceConnectEndpoint + Condition ec2:SubnetID",
+          "threat": "無断で作られた管理用の入口",
+          "factRef": "f-aws-eice-27"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "EICE CloudTrail (OpenTunnel)",
+          "service": "AWS CloudTrail",
+          "hop": "h3",
+          "records": "eventName=OpenTunnel、eventSource=ec2-instance-connect.amazonaws.com、userIdentity、sourceIPAddress、requestParameters (instanceConnectEndpointId、remotePort、privateIpAddress、maxTunnelDuration)。成功・失敗の両方。",
+          "answers": [
+            "誰が・いつ・どこから・どのインスタンスのどのポートへ接続しようとしたか",
+            "拒否された接続試行はあるか"
+          ],
+          "enable": "管理イベントのため既定でイベント履歴に記録される。長期保存は証跡。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で S3 に長期保存。",
+          "factRef": "f-aws-eice-16"
+        },
+        {
+          "id": "l2",
+          "name": "EICE CloudTrail (作成・変更・削除)",
+          "service": "AWS CloudTrail",
+          "hop": "h4",
+          "records": "CreateInstanceConnectEndpoint / DescribeInstanceConnectEndpoints / DeleteInstanceConnectEndpoint の呼び出し",
+          "answers": [
+            "誰がエンドポイント (入口) を作成・削除したか"
+          ],
+          "enable": "既定で管理イベントとして記録される。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で長期保存。",
+          "factRef": "f-aws-eice-28"
+        },
+        {
+          "id": "l3",
+          "name": "OpenTunnel の EventBridge 通知",
+          "service": "Amazon EventBridge (→ SNS など)",
+          "hop": "h3",
+          "records": "CloudTrail の OpenTunnel イベント",
+          "answers": [
+            "本番インスタンスへの接続が今始まったか"
+          ],
+          "enable": "EventBridge ルールで CloudTrail の OpenTunnel をターゲットへ送る。",
+          "defaultOn": false,
+          "retention": "EventBridge 自体は保存しない。送り先に従う。",
+          "factRef": "f-aws-eice-29"
+        },
+        {
+          "id": "l4",
+          "name": "VPC フローログ (EICE の ENI)",
+          "service": "VPC Flow Logs (CloudWatch Logs / S3 / Firehose)",
+          "hop": "h4",
+          "records": "エンドポイント ENI からインスタンスへの TCP 22 / 3389 通信 (送信元・宛先 IP / ポート、ACCEPT / REJECT、バイト数)。クライアント IP 保持オフでは送信元は ENI の IP。",
+          "answers": [
+            "エンドポイント経由でどのインスタンスへどれだけ通信したか"
+          ],
+          "enable": "EICE のサブネットまたは VPC にフローログを作る。",
+          "defaultOn": false,
+          "retention": "出力先に従う (CloudWatch Logs は既定無期限)",
+          "factRef": "f-aws-eice-30"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "エンドポイント用セキュリティグループを作成",
+          "detail": "受信ルールなし、送信は対象インスタンスの 22 / 3389 だけにする。",
+          "console": "VPC > セキュリティグループ > 作成",
+          "cli": "aws ec2 create-security-group --group-name eice-sg --description \"EC2 Instance Connect Endpoint\" --vpc-id vpc-0123456789abcdef0 ; aws ec2 authorize-security-group-egress --group-id sg-0eiceeeeeeeeeeeee --protocol tcp --port 22 --source-group sg-0instanceeeeeeeee",
+          "security": "既定の全送信許可ルールは削除する。",
+          "factRef": "f-aws-eice-14"
+        },
+        {
+          "no": 2,
+          "title": "インスタンス SG にエンドポイント SG からの受信を許可",
+          "detail": "インスタンスの SG に、送信元をエンドポイント SG とした 22 (Linux) / 3389 (Windows) を追加し、他の管理ポート受信ルールを削除する。",
+          "console": "EC2 > セキュリティグループ > インバウンドルールを編集",
+          "cli": "aws ec2 authorize-security-group-ingress --group-id sg-0instanceeeeeeeee --protocol tcp --port 22 --source-group sg-0eiceeeeeeeeeeeee",
+          "security": "0.0.0.0/0 からの 22 / 3389 を残さない。",
+          "factRef": "f-aws-eice-15"
+        },
+        {
+          "no": 3,
+          "title": "EC2 Instance Connect Endpoint を作成",
+          "detail": "プライベートサブネットに EICE を作る (VPC・サブネットあたり 1 つ)。",
+          "console": "VPC コンソール > エンドポイント > エンドポイントを作成 > EC2 Instance Connect Endpoint",
+          "cli": "aws ec2 create-instance-connect-endpoint --subnet-id subnet-0123456789abcdef0 --security-group-ids sg-0eiceeeeeeeeeeeee --no-preserve-client-ip",
+          "security": "OS ログで接続元を追う必要があればクライアント IP 保持 (--preserve-client-ip) を検討する。その場合はインスタンス SG に利用者側 IP の許可が必要。",
+          "factRef": "f-aws-eice-18"
+        },
+        {
+          "no": 4,
+          "title": "OpenTunnel の IAM ポリシーを作成",
+          "detail": "remotePort・privateIpAddress・maxTunnelDuration・aws:SourceIp を条件にしたポリシーを作り、管理者の許可セットやロールに付ける。",
+          "console": "IAM > ポリシー > ポリシーの作成 (JSON)",
+          "cli": "aws iam create-policy --policy-name EICE-OpenTunnel-SSH-AppSubnet --policy-document file://eice-opentunnel-policy.json",
+          "security": "Resource は対象 EICE の ARN に限定する。",
+          "factRef": "f-aws-eice-11"
+        },
+        {
+          "no": 5,
+          "title": "SSH で接続",
+          "detail": "インスタンス ID だけで接続するか、ProxyCommand に open-tunnel を使う。",
+          "console": "EC2 > インスタンス > 接続 > EC2 Instance Connect > EC2 Instance Connect Endpoint を使用して接続",
+          "cli": "aws ec2-instance-connect ssh --instance-id i-0123456789abcdef0 --os-user ec2-user --connection-type eice",
+          "security": "maxTunnelDuration を 3,600 秒未満にした場合は open-tunnel に --max-tunnel-duration を付ける。",
+          "factRef": "f-aws-eice-19"
+        },
+        {
+          "no": 6,
+          "title": "RDP で接続",
+          "detail": "open-tunnel でローカルポートを開き、RDP クライアントで localhost:<ローカルポート> に接続する。",
+          "console": "-",
+          "cli": "aws ec2-instance-connect open-tunnel --instance-id i-0123456789abcdef0 --remote-port 3389 --local-port 13389",
+          "security": "ローカルポートは端末のループバックだけで待ち受け、作業後はトンネルを閉じる。",
+          "factRef": "f-aws-eice-20"
+        },
+        {
+          "no": 7,
+          "title": "OpenTunnel の通知ルール",
+          "detail": "CloudTrail の OpenTunnel を EventBridge で受けて通知する。",
+          "console": "EventBridge > ルール > 作成 (イベントパターン)",
+          "cli": "aws events put-rule --name eice-opentunnel --event-pattern '{\"detail-type\":[\"AWS API Call via CloudTrail\"],\"detail\":{\"eventSource\":[\"ec2-instance-connect.amazonaws.com\"],\"eventName\":[\"OpenTunnel\"]}}'",
+          "security": "失敗した OpenTunnel (AccessDenied) も通知対象にし、総当たりを早期に把握する。",
+          "factRef": "f-aws-eice-29"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "公開 IP・踏み台サーバーへの攻撃",
+          "impact": "インターネットから直接管理ポートを狙われる。",
+          "mitigations": [
+            "c5",
+            "c3"
+          ]
+        },
+        {
+          "threat": "盗まれた IAM 認証情報による管理アクセス",
+          "impact": "攻撃者がプライベートサブネットのサーバーに入る。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c6"
+          ]
+        },
+        {
+          "threat": "許可範囲外のインスタンス・ポートへの到達",
+          "impact": "管理対象外のサーバーや DB に直接触られる。",
+          "mitigations": [
+            "c1",
+            "c4",
+            "c3"
+          ]
+        },
+        {
+          "threat": "長時間続くトンネルの悪用",
+          "impact": "認証情報の失効後も接続が残る。",
+          "mitigations": [
+            "c7"
+          ]
+        },
+        {
+          "threat": "SSH 秘密鍵の漏えい・共有",
+          "impact": "鍵を持つ誰もがログインできる状態になる。",
+          "mitigations": [
+            "c8",
+            "c1"
+          ]
+        },
+        {
+          "threat": "無断で追加された入口",
+          "impact": "監視外のエンドポイントから管理アクセスされる。",
+          "mitigations": [
+            "c10",
+            "c6"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "EICE はアカウント・リージョンあたり 5 個、VPC あたり 1 個、サブネットあたり 1 個まで (いずれも引き上げ不可)。",
+          "factRef": "f-aws-eice-31"
+        },
+        {
+          "text": "1 つの EICE の同時接続は最大 20。",
+          "factRef": "f-aws-eice-05"
+        },
+        {
+          "text": "確立した TCP 接続の最大時間は 1 時間 (3,600 秒)。IAM 認証情報が切れても最大時間まで接続は続く。",
+          "factRef": "f-aws-eice-06"
+        },
+        {
+          "text": "管理用通信向けで、大量データ転送はスロットリングされる。",
+          "factRef": "f-aws-eice-04"
+        },
+        {
+          "text": "クライアント IP 保持は IPv4 エンドポイントのみ・同一 VPC のインスタンスのみで、Transit Gateway 経由では使えない。",
+          "factRef": "f-aws-eice-09"
+        },
+        {
+          "text": "別 AZ のインスタンスへ接続すると AZ 間データ転送料がかかる (EICE 自体は追加料金なし)。",
+          "factRef": "f-aws-eice-32"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-eice-01",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "EC2 Instance Connect Endpoint allows you to connect securely to an instance from the internet, without using a bastion host, or requiring that your virtual private cloud (VPC) has direct internet connectivity.",
+          "ja": "EICE は踏み台なし・VPC の直接インターネット接続なしで、インターネットからインスタンスへ安全に接続させる。"
+        },
+        {
+          "id": "f-aws-eice-04",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "EC2 Instance Connect Endpoint is intended specifically for management traffic use cases, not for high volume data transfers.",
+          "ja": "EICE は管理用通信向けで、大量データ転送向けではない。"
+        },
+        {
+          "id": "f-aws-eice-05",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "Each EC2 Instance Connect Endpoint can support up to 20 concurrent connections.",
+          "ja": "1 つの EICE の同時接続は最大 20。"
+        },
+        {
+          "id": "f-aws-eice-06",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "The maximum duration for an established TCP connection is 1 hour (3,600 seconds).",
+          "ja": "TCP 接続の最大時間は 1 時間 (3,600 秒)。"
+        },
+        {
+          "id": "f-aws-eice-07",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "If your IAM credentials expire, the connection continues to persist until the specified maximum duration is reached.",
+          "ja": "IAM 認証情報が失効しても、接続は指定した最大時間まで続く。"
+        },
+        {
+          "id": "f-aws-eice-09",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "Client IP preservation is not supported when traffic is routed through a transit gateway.",
+          "ja": "Transit Gateway 経由の通信ではクライアント IP 保持を使えない。"
+        },
+        {
+          "id": "f-aws-eice-10",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/permissions-for-ec2-instance-connect-endpoint.html",
+          "anchor": "The ec2-instance-connect:OpenTunnel action grants permission to establish a TCP connection to an instance to connect over the EC2 Instance Connect Endpoint.",
+          "ja": "OpenTunnel アクションが EICE 経由でインスタンスへ TCP 接続する権限を与える。"
+        },
+        {
+          "id": "f-aws-eice-11",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/permissions-for-ec2-instance-connect-endpoint.html",
+          "anchor": "ec2-instance-connect:remotePort – The port on the instance that can be used to establish a TCP connection.",
+          "ja": "条件キー remotePort で接続できるインスタンス側ポートを限定できる。"
+        },
+        {
+          "id": "f-aws-eice-13",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/permissions-for-ec2-instance-connect-endpoint.html",
+          "anchor": "If the IAM principal calls OpenTunnel from an IP address not within 192.0.2.0/24 (the example IP address range in this policy), the response is Access Denied.",
+          "ja": "aws:SourceIp 条件の範囲外から OpenTunnel を呼ぶと拒否される。"
+        },
+        {
+          "id": "f-aws-eice-14",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/eice-security-groups.html",
+          "anchor": "Traffic to the endpoint originates from the EC2 Instance Connect Endpoint Service, and it is allowed regardless of the inbound rules for the endpoint security group.",
+          "ja": "エンドポイントへの通信は EICE サービスから来るため、エンドポイント SG の受信ルールに関係なく許可される。"
+        },
+        {
+          "id": "f-aws-eice-15",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/eice-security-groups.html",
+          "anchor": "The security group rules for target instances must allow inbound traffic from the EC2 Instance Connect Endpoint.",
+          "ja": "対象インスタンスの SG は EICE からの受信を許可する必要がある。"
+        },
+        {
+          "id": "f-aws-eice-16",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/log-ec2-instance-connect-endpoint-using-cloudtrail.html",
+          "anchor": "the connection is logged as a CloudTrail management event with the eventName of OpenTunnel.",
+          "ja": "EICE 経由の接続は eventName が OpenTunnel の CloudTrail 管理イベントとして記録される。"
+        },
+        {
+          "id": "f-aws-eice-18",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "You can create only 1 EC2 Instance Connect Endpoint per VPC and per subnet.",
+          "ja": "EICE は VPC ごと・サブネットごとに 1 つだけ作れる。"
+        },
+        {
+          "id": "f-aws-eice-19",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-using-eice.html",
+          "anchor": "You can use EC2 Instance Connect Endpoint to connect to an Amazon EC2 instance that supports SSH or RDP.",
+          "ja": "EICE で SSH または RDP 対応のインスタンスへ接続できる。"
+        },
+        {
+          "id": "f-aws-eice-20",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-using-eice.html",
+          "anchor": "You can use Remote Desktop Protocol (RDP) over EC2 Instance Connect Endpoint to connect to a Windows instance without a public IPv4 address or public DNS name.",
+          "ja": "パブリック IP や DNS 名のない Windows インスタンスにも EICE 経由の RDP で接続できる。"
+        },
+        {
+          "id": "f-aws-eice-22",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-linux-inst-eic.html",
+          "anchor": "When you connect to an instance using EC2 Instance Connect, the EC2 Instance Connect API pushes an SSH public key to the",
+          "ja": "EC2 Instance Connect は接続時に SSH 公開鍵をインスタンスのメタデータへ送る (60 秒保持)。"
+        },
+        {
+          "id": "f-aws-eice-24",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/eice-security-groups.html",
+          "anchor": "If there are no other inbound security group rules for SSH, then the instances accept SSH traffic only from the endpoint.",
+          "ja": "他に SSH の受信ルールがなければ、インスタンスはエンドポイントからの SSH だけを受ける。"
+        },
+        {
+          "id": "f-aws-eice-25",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "You can connect to your instances without requiring the instances to have a public IPv4 or IPv6 address.",
+          "ja": "インスタンスにパブリック IPv4 / IPv6 アドレスがなくても接続できる。"
+        },
+        {
+          "id": "f-aws-eice-26",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "You can configure an EC2 Instance Connect Endpoint to preserve the source IP addresses of clients when routing requests to the instances.",
+          "ja": "EICE はインスタンスへ転送する際にクライアントの送信元 IP を保持するよう設定できる。"
+        },
+        {
+          "id": "f-aws-eice-27",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/permissions-for-ec2-instance-connect-endpoint.html",
+          "anchor": "Alternatively, you can restrict actions for specified subnets only by specifying the subnet ARNs as the allowed Resource or by using the ec2:SubnetID condition key.",
+          "ja": "EICE の作成等は Resource のサブネット ARN や ec2:SubnetID 条件で特定サブネットに限定できる。"
+        },
+        {
+          "id": "f-aws-eice-28",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/log-ec2-instance-connect-endpoint-using-cloudtrail.html",
+          "anchor": "EC2 Instance Connect Endpoint resource operations are logged to CloudTrail as management events.",
+          "ja": "EICE のリソース操作は CloudTrail の管理イベントとして記録される。"
+        },
+        {
+          "id": "f-aws-eice-29",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/log-ec2-instance-connect-endpoint-using-cloudtrail.html",
+          "anchor": "You can create Amazon EventBridge rules that route the CloudTrail event to a target.",
+          "ja": "CloudTrail のイベントを EventBridge ルールでターゲットへ送れる。"
+        },
+        {
+          "id": "f-aws-eice-30",
+          "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "anchor": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC.",
+          "ja": "VPC フローログは VPC 内のネットワークインターフェイスを出入りする IP 通信の情報を記録する。"
+        },
+        {
+          "id": "f-aws-eice-31",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/eice-quotas.html",
+          "anchor": "Maximum number of EC2 Instance Connect Endpoints per AWS account per AWS Region",
+          "ja": "EICE の数にはアカウント・リージョンあたりの上限 (5、引き上げ不可) がある。"
+        },
+        {
+          "id": "f-aws-eice-32",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html",
+          "anchor": "There is no additional cost for using EC2 Instance Connect Endpoints.",
+          "ja": "EICE の利用に追加料金はない (AZ 間のデータ転送料は別)。"
+        }
+      ]
+    },
+    {
+      "id": "aws-public-web",
+      "cloud": "AWS",
+      "name": "インターネット公開 Web (CloudFront + AWS WAF + ALB)",
+      "category": "インターネット公開",
+      "summary": "任意の端末のブラウザから CloudFront のエッジへ HTTPS で接続し、CloudFront に関連付けた AWS WAF でリクエストを検査してから、VPC origins で接続したプライベートサブネットの内部 ALB (またはカスタムヘッダーとマネージドプレフィックスリストで守ったインターネット向け ALB) を経てアプリへ届ける。Shield Standard が自動で L3/L4 の DDoS を防ぎ、ALB の OIDC / Cognito 認証で利用者を絞れる。CloudFront 標準ログ・リアルタイムログ、WAF ログ、ALB アクセスログ・接続ログで各段の通信を追える。",
+      "useCases": [
+        "社外の取引先・顧客向けの Web アプリや API を公開する",
+        "私物端末・社外端末から社内 Web アプリへ OIDC 認証付きで入らせる",
+        "オリジンを非公開にしたまま CDN と WAF で守る"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "Web ブラウザ",
+          "note": "TLS 1.2 以上に対応したブラウザ。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "Web ブラウザ",
+          "note": "同上。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "device": "linux",
+          "support": "可",
+          "client": "Web ブラウザ",
+          "note": "同上。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "device": "ios",
+          "support": "可",
+          "client": "Web ブラウザ / アプリの HTTPS 通信",
+          "note": "同上。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "device": "android",
+          "support": "可",
+          "client": "Web ブラウザ / アプリの HTTPS 通信",
+          "note": "同上。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "device": "browser",
+          "support": "可",
+          "client": "Web ブラウザ (BYOD・シンクライアント)",
+          "note": "端末を問わない。社内向けなら ALB の OIDC 認証や WAF の IP 制限を組み合わせる。",
+          "factRef": "f-aws-web-25"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "社内 LAN のブラウザ",
+          "note": "インターネット経由で CloudFront に入る。",
+          "factRef": "f-aws-web-09"
+        },
+        {
+          "device": "iot",
+          "support": "条件付き",
+          "client": "HTTPS API クライアント",
+          "note": "HTTPS で API を呼ぶ機器なら可。ブラウザ前提の認証 (ALB の OIDC リダイレクト) は機器では使いにくい。",
+          "factRef": "f-aws-web-09"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "任意の端末のブラウザ",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "公開 URL (代替ドメイン名) へアクセスする。",
+          "security": [],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "HTTPS 443 (HTTP はリダイレクト)",
+          "detail": "名前解決後、最寄りの CloudFront エッジへ接続する。",
+          "security": [
+            "Shield Standard / Shield Advanced"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "edge",
+          "name": "Amazon CloudFront (エッジ)",
+          "zone": "AWS",
+          "protocol": "HTTPS (セキュリティポリシーで最小 TLS を指定、証明書は us-east-1 の ACM)",
+          "detail": "ビューワープロトコルポリシーで HTTPS を強制し、カスタム証明書 + SNI + 推奨セキュリティポリシーで TLS を終端する。Shield Standard がネットワーク層・トランスポート層の DDoS を自動で緩和する。",
+          "security": [
+            "ビューワー HTTPS と TLS セキュリティポリシー",
+            "Shield Standard / Shield Advanced"
+          ],
+          "logs": [
+            "CloudFront 標準ログ (v2)",
+            "CloudFront リアルタイムログ"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "firewall",
+          "name": "AWS WAF (CloudFront に関連付けた web ACL)",
+          "zone": "AWS",
+          "protocol": "(CloudFront 内で評価)",
+          "detail": "マネージドルール (コアルールセット、IP レピュテーション等)・レートベースルール・独自ルールでリクエストを検査し、どのルールにも終端されなかったリクエストはデフォルトアクションで処理する。",
+          "security": [
+            "AWS WAF マネージドルール",
+            "レートベースルール",
+            "WAF デフォルトアクションの設計"
+          ],
+          "logs": [
+            "AWS WAF ログ"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "gateway",
+          "name": "Application Load Balancer (VPC origin の内部 ALB)",
+          "zone": "AWS",
+          "protocol": "HTTPS 443 (オリジンプロトコル https-only、ALB のセキュリティポリシー)",
+          "detail": "VPC origins なら CloudFront からサービス管理 ENI 経由で非公開の ALB に届く。インターネット向け ALB の場合はカスタムヘッダーとマネージドプレフィックスリストで CloudFront 以外を拒否する。必要なら OIDC / Cognito 認証をかける。",
+          "security": [
+            "CloudFront VPC origins でオリジンを非公開化",
+            "オリジン SG を CloudFront に限定",
+            "カスタムヘッダーによる直接アクセス拒否",
+            "オリジンへの HTTPS",
+            "ALB の TLS セキュリティポリシーを明示",
+            "ALB の OIDC / Cognito 認証"
+          ],
+          "logs": [
+            "ALB アクセスログ",
+            "ALB 接続ログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "アプリ (EC2 / コンテナ等、プライベートサブネット)",
+          "zone": "AWS",
+          "protocol": "HTTP / HTTPS (ターゲットグループ)",
+          "detail": "ALB のターゲットとして登録したアプリがリクエストを処理する。",
+          "security": [],
+          "logs": []
+        },
+        {
+          "id": "h7",
+          "kind": "management",
+          "name": "CloudFront・AWS WAF・ELB の管理 API",
+          "zone": "AWS",
+          "protocol": "HTTPS (SigV4)",
+          "detail": "ディストリビューション・web ACL・リスナーの設定変更を行う制御面。",
+          "security": [],
+          "logs": [
+            "CloudFront・WAF・ELB の設定変更 (CloudTrail)"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ネットワーク",
+          "title": "CloudFront VPC origins でオリジンを非公開化",
+          "detail": "ALB・NLB・EC2 をプライベートサブネットに置き、CloudFront を唯一の入口にする。VPC にはインターネットゲートウェイが必要だが経路には使われない。gRPC と Lambda@Edge のオリジン側トリガーは非対応。",
+          "level": "推奨",
+          "setting": "CloudFront > VPC origins > 作成 (オリジン ARN、HTTPS ポート、OriginProtocolPolicy=https-only)",
+          "threat": "オリジンへの直接アクセスによる WAF・CDN の迂回",
+          "factRef": "f-aws-web-02"
+        },
+        {
+          "id": "c2",
+          "layer": "ネットワーク",
+          "title": "オリジン SG を CloudFront に限定",
+          "detail": "VPC origin の SG は CloudFront のサービス管理 SG (CloudFront-VPCOrigins-Service-SG) を送信元にするのが最も狭い。プレフィックスリスト com.amazonaws.global.cloudfront.origin-facing を使う方法もある (デュアルスタックは IPv6 版も)。インターネット向け ALB でもプレフィックスリストで L3/L4 の直接アクセスを防ぐ。",
+          "level": "必須",
+          "setting": "ALB の SG 受信: TCP 443、送信元=CloudFront-VPCOrigins-Service-SG またはプレフィックスリスト com.amazonaws.global.cloudfront.origin-facing",
+          "threat": "CloudFront を通らない直接攻撃",
+          "factRef": "f-aws-web-03"
+        },
+        {
+          "id": "c3",
+          "layer": "アクセス制御",
+          "title": "カスタムヘッダーによる直接アクセス拒否",
+          "detail": "インターネット向け ALB を使う場合、CloudFront のオリジンカスタムヘッダーに秘密の名前・値を入れ、ALB リスナールールでそのヘッダーを持つリクエストだけを転送し、既定は 403 にする。ヘッダーは HTTPS で守り、定期的に入れ替える。",
+          "level": "推奨",
+          "setting": "CloudFront オリジン設定 > カスタムヘッダーを追加 / ALB リスナールール (http-header 条件) + 既定アクション固定レスポンス 403",
+          "threat": "ALB の DNS 名を知った第三者による直接アクセス",
+          "factRef": "f-aws-web-06"
+        },
+        {
+          "id": "c4",
+          "layer": "アクセス制御",
+          "title": "AWS WAF マネージドルール",
+          "detail": "AWSManagedRulesCommonRuleSet (OWASP 系の一般的な脆弱性)、AWSManagedRulesKnownBadInputsRuleSet、AWSManagedRulesAmazonIpReputationList (Amazon の脅威インテリジェンス) を最低限入れ、まず Count で誤検知を確認してから Block にする。",
+          "level": "必須",
+          "setting": "AWS WAF > web ACL (スコープ CLOUDFRONT、us-east-1) > ルール > AWS マネージドルールグループを追加",
+          "threat": "SQL インジェクション・XSS などの既知攻撃、悪性 IP からのアクセス",
+          "factRef": "f-aws-web-13"
+        },
+        {
+          "id": "c5",
+          "layer": "アクセス制御",
+          "title": "レートベースルール",
+          "detail": "評価期間 (60 / 120 / 300 / 600 秒、既定 300 秒) と上限 (最小 10) を決め、ログイン URL などにスコープダウンして IP ごとに制限する。CloudFront のワンクリック保護のレート制限は監視モードで始まる。",
+          "level": "推奨",
+          "setting": "AWS WAF > ルール > レートベースルール (Evaluation window、Rate limit、集約キー、スコープダウン)",
+          "threat": "総当たりログイン・HTTP フラッド",
+          "factRef": "f-aws-web-11"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "Shield Standard / Shield Advanced",
+          "detail": "Shield Standard は追加料金なしで自動適用され、CloudFront では既知のネットワーク層・トランスポート層攻撃を広く防ぐ。重要サービスは Shield Advanced で保護を拡張する (保護リソースの標準 WAF 料金を含む)。",
+          "level": "推奨",
+          "setting": "Shield Advanced の購読 → 保護対象に CloudFront ディストリビューションを追加",
+          "threat": "DDoS による停止",
+          "factRef": "f-aws-web-18"
+        },
+        {
+          "id": "c7",
+          "layer": "暗号化",
+          "title": "ビューワー HTTPS と TLS セキュリティポリシー",
+          "detail": "ビューワープロトコルポリシーを Redirect HTTP to HTTPS (または HTTPS Only) にする。既定の *.cloudfront.net 証明書では TLSv1 に固定されるため、カスタム証明書 + SNI にして TLSv1.2_2021 以上 (TLSv1.2_2025 / TLSv1.3_2025 も選べる) を設定する。証明書は us-east-1 の ACM に置く。",
+          "level": "必須",
+          "setting": "CloudFront > ディストリビューション > 一般 > カスタム SSL 証明書 + SNI + セキュリティポリシー、ビヘイビア > ビューワープロトコルポリシー",
+          "threat": "平文通信や古い TLS での盗聴・改ざん",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "id": "c8",
+          "layer": "暗号化",
+          "title": "オリジンへの HTTPS",
+          "detail": "オリジンプロトコルポリシーを HTTPS Only にし、ALB に HTTPS リスナーと証明書 (ALB のリージョンの ACM) を置く。Host ヘッダーを転送する。",
+          "level": "推奨",
+          "setting": "CloudFront オリジン設定 > Protocol: HTTPS only (VPC origin は OriginProtocolPolicy=https-only)",
+          "threat": "CloudFront とオリジン間の盗聴、カスタムヘッダーの漏えい",
+          "factRef": "f-aws-web-33"
+        },
+        {
+          "id": "c9",
+          "layer": "暗号化",
+          "title": "ALB の TLS セキュリティポリシーを明示",
+          "detail": "HTTPS リスナーの既定ポリシーはコンソールでは ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 だが、CLI・CloudFormation・CDK では ELBSecurityPolicy-2016-08 になる。コードで作る場合は必ず --ssl-policy を指定する。",
+          "level": "必須",
+          "setting": "elbv2 create-listener の --ssl-policy ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+          "threat": "古い TLS・弱い暗号スイートの許容",
+          "factRef": "f-aws-web-26"
+        },
+        {
+          "id": "c10",
+          "layer": "ID・認証",
+          "title": "ALB の OIDC / Cognito 認証",
+          "detail": "社内向け・管理画面向けのパスに authenticate-oidc (IdP 直接) または authenticate-cognito のアクションを置き、未認証の利用者をアプリに届かせない。IdP のエンドポイントは公開 DNS で解決できる必要がある。",
+          "level": "任意",
+          "setting": "ALB リスナールール > アクション: authenticate-oidc / authenticate-cognito → forward",
+          "threat": "未認証利用者による社内アプリへのアクセス",
+          "factRef": "f-aws-web-25"
+        },
+        {
+          "id": "c11",
+          "layer": "監視・ログ",
+          "title": "AWS WAF ログの有効化",
+          "detail": "web ACL のログを CloudWatch Logs・S3・Firehose のいずれかへ送る。送り先の名前は aws-waf-logs- で始める。機密ヘッダーは redacted fields で伏せる。",
+          "level": "必須",
+          "setting": "AWS WAF > web ACL > ログ記録とメトリクス > ログ記録を有効化 (送り先 ARN、フィルター、マスクするフィールド)",
+          "threat": "攻撃の内容と遮断状況を後から確認できない",
+          "factRef": "f-aws-web-16"
+        },
+        {
+          "id": "c12",
+          "layer": "監視・ログ",
+          "title": "CloudFront 標準ログ (v2) の有効化",
+          "detail": "標準ログ v2 で CloudWatch Logs・Firehose・S3 へ送り、必要なフィールドを選ぶ。ベストエフォート配信のため、完全な会計記録とはしない。",
+          "level": "推奨",
+          "setting": "CloudFront > ディストリビューション > ログ記録 > 標準ログ配信先を追加 (CloudWatch Logs vended logs)",
+          "threat": "不審なアクセスの経路・頻度を追えない",
+          "factRef": "f-aws-web-22"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "ALB アクセスログ・接続ログの有効化",
+          "detail": "どちらも既定は無効。アクセスログ (リクエスト単位) と接続ログ (TLS 暗号・プロトコル・クライアント証明書) を S3 へ出す。CloudWatch Logs 系の新しいログ配信も選べる。",
+          "level": "推奨",
+          "setting": "ALB 属性: access_logs.s3.enabled=true / connection_logs.s3.enabled=true (+ bucket、prefix)",
+          "threat": "オリジン到達後の不正リクエストや TLS ダウングレードの見逃し",
+          "factRef": "f-aws-web-28"
+        },
+        {
+          "id": "c14",
+          "layer": "アクセス制御",
+          "title": "WAF デフォルトアクションの設計",
+          "detail": "一般公開なら Allow + 遮断ルール、限定公開なら Block + 許可ルール (IP セット・地域) にする。Block の既定応答は 403。",
+          "level": "推奨",
+          "setting": "AWS WAF > web ACL > Default web ACL action (Allow / Block)",
+          "threat": "ルールに当たらない攻撃の素通り / 限定公開サイトへの第三者アクセス",
+          "factRef": "f-aws-web-15"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "CloudFront 標準ログ (v2)",
+          "service": "CloudWatch Logs / Amazon Data Firehose / Amazon S3",
+          "hop": "h3",
+          "records": "リクエスト単位の受信時刻・処理時間・クライアント IP (c-ip)・リクエストパス・ステータス・エッジの結果種別 (x-edge-result-type) など (フィールドは選択可)",
+          "answers": [
+            "どの IP からどの URL へどれだけアクセスがあったか",
+            "キャッシュヒット・エラーの傾向"
+          ],
+          "enable": "CloudFront コンソールの標準ログ、または CloudWatch Logs の put-delivery-source (log-type ACCESS_LOGS)・put-delivery-destination・create-delivery で設定する。",
+          "defaultOn": false,
+          "retention": "送り先の設定に従う (CloudWatch Logs は既定無期限、S3 はライフサイクル)。ベストエフォート配信。",
+          "factRef": "f-aws-web-22"
+        },
+        {
+          "id": "l2",
+          "name": "CloudFront リアルタイムログ",
+          "service": "Amazon Kinesis Data Streams (→ Firehose 等)",
+          "hop": "h3",
+          "records": "選択したフィールドのリクエスト記録を数秒以内に配信。サンプリング率とキャッシュビヘイビアを選べる。",
+          "answers": [
+            "今まさに起きている攻撃・異常トラフィックはあるか"
+          ],
+          "enable": "CloudFront > テレメトリ > リアルタイムログ設定を作成し、キャッシュビヘイビアに関連付ける。",
+          "defaultOn": false,
+          "retention": "Kinesis Data Streams の保持期間と後段の保存先に従う。ベストエフォート配信。",
+          "factRef": "f-aws-web-24"
+        },
+        {
+          "id": "l3",
+          "name": "AWS WAF ログ",
+          "service": "CloudWatch Logs / Amazon S3 / Amazon Data Firehose",
+          "hop": "h4",
+          "records": "WAF がリクエストを受けた時刻、リクエストの詳細 (クライアント IP・URI・ヘッダー等)、一致したルールと結果アクション",
+          "answers": [
+            "どのルールでどのリクエストを遮断・カウントしたか",
+            "誤検知されている正規リクエストはどれか"
+          ],
+          "enable": "web ACL のログ記録を有効にし、aws-waf-logs- で始まる名前のロググループ・バケット・ストリームを指定する。CloudWatch Logs のロググループは web ACL と同じリージョン・アカウントに置く。",
+          "defaultOn": false,
+          "retention": "送り先の設定に従う",
+          "factRef": "f-aws-web-16"
+        },
+        {
+          "id": "l4",
+          "name": "ALB アクセスログ",
+          "service": "Amazon S3",
+          "hop": "h5",
+          "records": "リクエスト単位の受信時刻・クライアント IP・レイテンシー・リクエストパス・サーバー応答 (ロードバランサーのノードごとに 5 分ごとに圧縮ファイル)",
+          "answers": [
+            "オリジンに届いたリクエストとターゲットの応答",
+            "どのターゲットで遅延・エラーが出たか"
+          ],
+          "enable": "ALB 属性 access_logs.s3.enabled=true と bucket / prefix を設定する。",
+          "defaultOn": false,
+          "retention": "S3 バケットのライフサイクル設定に従う",
+          "factRef": "f-aws-web-28"
+        },
+        {
+          "id": "l5",
+          "name": "ALB 接続ログ",
+          "service": "Amazon S3",
+          "hop": "h5",
+          "records": "クライアント IP / ポート、リスナーポート、TLS 暗号スイートとプロトコル、TLS ハンドシェイク時間、接続状態、クライアント証明書の情報",
+          "answers": [
+            "古い TLS や弱い暗号で接続しているクライアントはいるか",
+            "mTLS のクライアント証明書検証に失敗した接続はどれか"
+          ],
+          "enable": "ALB 属性 connection_logs.s3.enabled=true と bucket / prefix を設定する。",
+          "defaultOn": false,
+          "retention": "S3 バケットのライフサイクル設定に従う",
+          "factRef": "f-aws-web-29"
+        },
+        {
+          "id": "l6",
+          "name": "CloudFront・WAF・ELB の設定変更 (CloudTrail)",
+          "service": "AWS CloudTrail",
+          "hop": "h7",
+          "records": "ディストリビューション・web ACL・リスナー等の作成・変更・削除 API の呼び出し",
+          "answers": [
+            "誰が WAF ルールやオリジン設定を変えたか"
+          ],
+          "enable": "管理イベントは既定で記録。CloudFront と WAF (CLOUDFRONT スコープ) の API は us-east-1 に記録されるため、証跡は全リージョン対象にする。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で長期保存。",
+          "factRef": "f-aws-web-34"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "証明書を ACM に用意",
+          "detail": "CloudFront 用は us-east-1、ALB 用は ALB のリージョンに、同じドメイン名の証明書を発行する。",
+          "console": "AWS Certificate Manager > 証明書をリクエスト (DNS 検証)",
+          "cli": "aws acm request-certificate --domain-name www.example.com --validation-method DNS --region us-east-1",
+          "security": "DNS 検証の CNAME は削除しない (自動更新に使う)。",
+          "factRef": "f-aws-web-32"
+        },
+        {
+          "no": 2,
+          "title": "内部 ALB をプライベートサブネットに作成",
+          "detail": "scheme を internal にして ALB を作り、SG を付ける。",
+          "console": "EC2 > ロードバランサー > Application Load Balancer を作成 (スキーム: 内部)",
+          "cli": "aws elbv2 create-load-balancer --name app-internal-alb --type application --scheme internal --subnets subnet-0aaaaaaaaaaaaaaaa subnet-0bbbbbbbbbbbbbbbb --security-groups sg-0alb000000000000",
+          "security": "ターゲットの SG は ALB の SG からのみ受信を許可する。",
+          "factRef": "f-aws-web-01"
+        },
+        {
+          "no": 3,
+          "title": "HTTPS リスナーを TLS ポリシー明示で作成",
+          "detail": "CLI では既定ポリシーが古いため、--ssl-policy を必ず指定する。",
+          "console": "ロードバランサー > リスナーの追加 (HTTPS:443、セキュリティポリシー)",
+          "cli": "aws elbv2 create-listener --load-balancer-arn arn:aws:elasticloadbalancing:ap-northeast-1:111122223333:loadbalancer/app/app-internal-alb/xxxx --protocol HTTPS --port 443 --ssl-policy ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 --certificates CertificateArn=arn:aws:acm:ap-northeast-1:111122223333:certificate/xxxx --default-actions Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:ap-northeast-1:111122223333:targetgroup/app-tg/xxxx",
+          "security": "HTTP リスナーを置く場合は HTTPS へのリダイレクトだけにする。",
+          "factRef": "f-aws-web-26"
+        },
+        {
+          "no": 4,
+          "title": "CloudFront の VPC origin を作成",
+          "detail": "内部 ALB の ARN を指定して VPC origin を作る。",
+          "console": "CloudFront > VPC origins > VPC origin を作成",
+          "cli": "aws cloudfront create-vpc-origin --vpc-origin-endpoint-config Name=app-internal-alb,Arn=arn:aws:elasticloadbalancing:ap-northeast-1:111122223333:loadbalancer/app/app-internal-alb/xxxx,HTTPPort=80,HTTPSPort=443,OriginProtocolPolicy=https-only",
+          "security": "作成後に ALB の SG を CloudFront-VPCOrigins-Service-SG からの 443 のみに絞る。",
+          "factRef": "f-aws-web-01"
+        },
+        {
+          "no": 5,
+          "title": "ALB の SG を CloudFront に限定",
+          "detail": "サービス管理 SG かマネージドプレフィックスリストを送信元にした 443 を許可する。",
+          "console": "EC2 > セキュリティグループ > インバウンドルールを編集 (ソース: CloudFront-VPCOrigins-Service-SG またはプレフィックスリスト)",
+          "cli": "aws ec2 describe-managed-prefix-lists --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing ; aws ec2 authorize-security-group-ingress --group-id sg-0alb000000000000 --ip-permissions 'IpProtocol=tcp,FromPort=443,ToPort=443,PrefixListIds=[{PrefixListId=pl-xxxxxxxx}]'",
+          "security": "0.0.0.0/0 からの受信ルールを残さない。",
+          "factRef": "f-aws-web-04"
+        },
+        {
+          "no": 6,
+          "title": "AWS WAF の web ACL を作成",
+          "detail": "スコープ CLOUDFRONT (us-east-1) で、マネージドルールとレートベースルールを入れた web ACL を作る。",
+          "console": "AWS WAF > protection packs (web ACLs) > 作成 (リソースタイプ: CloudFront)",
+          "cli": "aws wafv2 create-web-acl --name app-web-acl --scope CLOUDFRONT --region us-east-1 --default-action Allow={} --rules file://waf-rules.json --visibility-config SampledRequestsEnabled=true,CloudWatchMetricsEnabled=true,MetricName=appWebAcl",
+          "security": "まず Count で誤検知を確認し、問題なければ Block に切り替える。",
+          "factRef": "f-aws-web-13"
+        },
+        {
+          "no": 7,
+          "title": "CloudFront ディストリビューションを作成",
+          "detail": "VPC origin、ビューワープロトコルポリシー (redirect-to-https)、カスタム証明書 + SNI + 最小 TLS ポリシー、web ACL の ARN を指定する。CloudFront の web ACL 関連付けは associate-web-acl ではなくディストリビューション設定で行う。",
+          "console": "CloudFront > ディストリビューションを作成",
+          "cli": "aws cloudfront create-distribution --distribution-config file://distribution-config.json",
+          "security": "MinimumProtocolVersion は TLSv1.2_2021 以上にする。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "no": 8,
+          "title": "WAF ログを有効化",
+          "detail": "aws-waf-logs- で始まる送り先 (us-east-1 の CloudWatch Logs ロググループ等) を作り、web ACL に設定する。",
+          "console": "AWS WAF > web ACL > ログ記録とメトリクス > 有効化",
+          "cli": "aws wafv2 put-logging-configuration --region us-east-1 --logging-configuration ResourceArn=arn:aws:wafv2:us-east-1:111122223333:global/webacl/app-web-acl/xxxx,LogDestinationConfigs=arn:aws:logs:us-east-1:111122223333:log-group:aws-waf-logs-app",
+          "security": "Authorization や Cookie などは redacted fields でマスクする。",
+          "factRef": "f-aws-web-17"
+        },
+        {
+          "no": 9,
+          "title": "CloudFront 標準ログ (v2) を有効化",
+          "detail": "配信元・配信先・配信を作る (us-east-1 で実行)。",
+          "console": "CloudFront > ディストリビューション > ログ記録 > 追加",
+          "cli": "aws logs put-delivery-source --region us-east-1 --name cf-access --resource-arn arn:aws:cloudfront::111122223333:distribution/EXXXXXXXXXXXX --log-type ACCESS_LOGS ; aws logs put-delivery-destination --region us-east-1 --name cf-access-s3 --delivery-destination-configuration destinationResourceArn=arn:aws:s3:::cf-logs-bucket ; aws logs create-delivery --region us-east-1 --delivery-source-name cf-access --delivery-destination-arn arn:aws:logs:us-east-1:111122223333:delivery-destination:cf-access-s3",
+          "security": "ログバケットは公開ブロックと暗号化を有効にし、書き込み権限を最小にする。",
+          "factRef": "f-aws-web-22"
+        },
+        {
+          "no": 10,
+          "title": "ALB のアクセスログ・接続ログを有効化",
+          "detail": "ALB の属性で両方のログを S3 へ出す。",
+          "console": "EC2 > ロードバランサー > 属性 > 編集 (アクセスログ、接続ログ)",
+          "cli": "aws elbv2 modify-load-balancer-attributes --load-balancer-arn arn:aws:elasticloadbalancing:ap-northeast-1:111122223333:loadbalancer/app/app-internal-alb/xxxx --attributes Key=access_logs.s3.enabled,Value=true Key=access_logs.s3.bucket,Value=alb-logs-bucket Key=connection_logs.s3.enabled,Value=true Key=connection_logs.s3.bucket,Value=alb-logs-bucket",
+          "security": "バケットポリシーで ELB のログ配信だけに書き込みを許す。",
+          "factRef": "f-aws-web-29"
+        },
+        {
+          "no": 11,
+          "title": "(任意) 管理画面に OIDC 認証をかける",
+          "detail": "/admin/* などのパスに authenticate-oidc → forward のルールを追加する。",
+          "console": "ロードバランサー > リスナー > ルールを追加 (アクション: ユーザーの認証)",
+          "cli": "aws elbv2 create-rule --listener-arn arn:aws:elasticloadbalancing:ap-northeast-1:111122223333:listener/app/app-internal-alb/xxxx/yyyy --priority 10 --conditions Field=path-pattern,Values='/admin/*' --actions file://oidc-then-forward.json",
+          "security": "クライアントシークレットは IdP 側でローテーションし、IdP 側でも MFA を必須にする。",
+          "factRef": "f-aws-web-25"
+        },
+        {
+          "no": 12,
+          "title": "(任意) Shield Advanced で保護",
+          "detail": "Shield Advanced を購読し、ディストリビューションを保護対象に追加する。",
+          "console": "AWS Shield > 購読 > 保護の追加",
+          "cli": "aws shield create-subscription ; aws shield create-protection --name app-cf --resource-arn arn:aws:cloudfront::111122223333:distribution/EXXXXXXXXXXXX",
+          "security": "購読は契約期間を伴うため、対象サービスの重要度で判断する。",
+          "factRef": "f-aws-web-19"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "オリジンへの直接アクセスによる WAF 迂回",
+          "impact": "WAF・CDN の防御を通らずにアプリが攻撃される。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c3"
+          ]
+        },
+        {
+          "threat": "Web アプリの脆弱性攻撃 (SQLi・XSS 等)",
+          "impact": "データ漏えい・改ざん・サイトの乗っ取り。",
+          "mitigations": [
+            "c4",
+            "c14",
+            "c11"
+          ]
+        },
+        {
+          "threat": "総当たりログイン・HTTP フラッド",
+          "impact": "アカウント乗っ取り、サービス低下。",
+          "mitigations": [
+            "c5",
+            "c4",
+            "c10"
+          ]
+        },
+        {
+          "threat": "DDoS 攻撃",
+          "impact": "サービス停止。",
+          "mitigations": [
+            "c6",
+            "c5"
+          ]
+        },
+        {
+          "threat": "通信の盗聴・TLS ダウングレード",
+          "impact": "認証情報やセッションの窃取。",
+          "mitigations": [
+            "c7",
+            "c8",
+            "c9"
+          ]
+        },
+        {
+          "threat": "未認証利用者による社内向け機能へのアクセス",
+          "impact": "管理画面や社内データが外部から見られる。",
+          "mitigations": [
+            "c10",
+            "c14"
+          ]
+        },
+        {
+          "threat": "攻撃の痕跡が残らない",
+          "impact": "侵害の範囲や原因を特定できない。",
+          "mitigations": [
+            "c11",
+            "c12",
+            "c13"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "VPC origins は gRPC と Lambda@Edge のオリジンリクエスト / レスポンストリガーに非対応。TLS リスナー付き NLB と Gateway Load Balancer はオリジンにできない。",
+          "factRef": "f-aws-web-05"
+        },
+        {
+          "text": "VPC origins では受信方向の NACL は評価されないが、戻りの送信方向 NACL はエフェメラルポート (1024–65535) を許可する必要がある。",
+          "factRef": "f-aws-web-35"
+        },
+        {
+          "text": "既定の CloudFront 証明書 (*.cloudfront.net) ではセキュリティポリシーが TLSv1 に固定される。",
+          "factRef": "f-aws-web-20"
+        },
+        {
+          "text": "CloudFront 用の証明書は us-east-1 の ACM でしか発行・インポートできない。",
+          "factRef": "f-aws-web-32"
+        },
+        {
+          "text": "ALB の HTTPS リスナーを CLI・CloudFormation・CDK で作ると既定ポリシーは ELBSecurityPolicy-2016-08 (コンソールは ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09)。",
+          "factRef": "f-aws-web-26"
+        },
+        {
+          "text": "CloudFront の標準ログ・リアルタイムログはベストエフォート配信で、欠落や遅延があり得る。",
+          "factRef": "f-aws-web-23"
+        },
+        {
+          "text": "WAF ログの送り先名は aws-waf-logs- で始める必要がある。",
+          "factRef": "f-aws-web-17"
+        },
+        {
+          "text": "レートベースルールの上限の最小値は 10、評価期間は 60 / 120 / 300 / 600 秒。",
+          "factRef": "f-aws-web-12"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-web-01",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "You can use Application Load Balancers (ALBs), Network Load Balancers (NLBs), and EC2 instances in private subnets as VPC origins.",
+          "ja": "プライベートサブネットの ALB・NLB・EC2 を VPC origin にできる。"
+        },
+        {
+          "id": "f-aws-web-02",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "VPC origins is designed to enhance the security posture of your application by placing your load balancers and EC2 instances in private subnets, making CloudFront the single point of entry.",
+          "ja": "VPC origins はオリジンをプライベートサブネットに置き、CloudFront を唯一の入口にする。"
+        },
+        {
+          "id": "f-aws-web-03",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "This configuration is further restrictive as it restricts the traffic only to your CloudFront distributions.",
+          "ja": "サービス管理 SG を送信元にすると、自分の CloudFront ディストリビューションからの通信だけに絞れる。"
+        },
+        {
+          "id": "f-aws-web-04",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "For an IPv4 VPC origin, use only com.amazonaws.global.cloudfront.origin-facing.",
+          "ja": "IPv4 の VPC origin ではプレフィックスリスト com.amazonaws.global.cloudfront.origin-facing を使う。"
+        },
+        {
+          "id": "f-aws-web-05",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "Network Load Balancers with TLS listeners cannot be added as origins",
+          "ja": "TLS リスナー付きの NLB は VPC origin にできない。"
+        },
+        {
+          "id": "f-aws-web-06",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html",
+          "anchor": "This use case relies on keeping the custom header name and value secret.",
+          "ja": "カスタムヘッダー方式はヘッダー名と値を秘密にしておくことが前提。"
+        },
+        {
+          "id": "f-aws-web-09",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/distribution-web-awswaf.html",
+          "anchor": "AWS WAF is a web application firewall that helps secure your web applications and APIs by blocking requests before they reach your servers.",
+          "ja": "AWS WAF はサーバーに届く前にリクエストを遮断して Web アプリと API を守る。"
+        },
+        {
+          "id": "f-aws-web-11",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html",
+          "anchor": "Valid settings are 60 (1 minute), 120 (2 minutes), 300 (5 minutes), and 600 (10 minutes), and 300 (5 minutes) is the default.",
+          "ja": "レートベースルールの評価期間は 60 / 120 / 300 / 600 秒で、既定は 300 秒。"
+        },
+        {
+          "id": "f-aws-web-12",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html",
+          "anchor": "The lowest limit setting allowed is 10.",
+          "ja": "レート上限の最小値は 10。"
+        },
+        {
+          "id": "f-aws-web-13",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html",
+          "anchor": "The core rule set (CRS) rule group contains rules that are generally applicable to web applications.",
+          "ja": "コアルールセットは Web アプリ全般に当てはまるルールを含む。"
+        },
+        {
+          "id": "f-aws-web-15",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/web-acl-default-action.html",
+          "anchor": "AWS WAF applies this action to any web request that makes it through all of the protection pack (web ACL)'s rule evaluations without having a terminating action applied to it.",
+          "ja": "デフォルトアクションは、どのルールでも終端されなかったリクエストに適用される。"
+        },
+        {
+          "id": "f-aws-web-16",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/logging.html",
+          "anchor": "You can send protection pack (web ACL) logs to an Amazon CloudWatch Logs log group, an Amazon Simple Storage Service (Amazon S3) bucket, or an Amazon Data Firehose delivery stream.",
+          "ja": "WAF ログの送り先は CloudWatch Logs・S3・Firehose の 3 種。"
+        },
+        {
+          "id": "f-aws-web-17",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/logging-cw-logs.html",
+          "anchor": "Your log group names must start with aws-waf-logs- and can end with any suffix you like",
+          "ja": "WAF ログ用ロググループ名は aws-waf-logs- で始める。"
+        },
+        {
+          "id": "f-aws-web-18",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html",
+          "anchor": "All AWS customers benefit from the automatic protection of Shield Standard, at no additional charge.",
+          "ja": "Shield Standard は全 AWS 利用者に追加料金なしで自動適用される。"
+        },
+        {
+          "id": "f-aws-web-19",
+          "url": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary.html",
+          "anchor": "AWS Shield Advanced is a managed service that helps you protect your application against external threats, like DDoS attacks, volumetric bots, and vulnerability exploitation attempts.",
+          "ja": "Shield Advanced は DDoS・大量ボット・脆弱性悪用からアプリを守るマネージドサービス。"
+        },
+        {
+          "id": "f-aws-web-20",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html",
+          "anchor": "CloudFront automatically sets the security policy to TLSv1.",
+          "ja": "既定の CloudFront 証明書ではセキュリティポリシーが自動的に TLSv1 になる。"
+        },
+        {
+          "id": "f-aws-web-22",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging.html",
+          "anchor": "Send access logs to Amazon CloudWatch Logs, Amazon Data Firehose, and Amazon Simple Storage Service (Amazon S3).",
+          "ja": "標準ログ v2 は CloudWatch Logs・Firehose・S3 へ送れる。"
+        },
+        {
+          "id": "f-aws-web-23",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/AccessLogs.html",
+          "anchor": "CloudFront delivers access logs on a best-effort basis.",
+          "ja": "CloudFront のアクセスログはベストエフォートで配信される。"
+        },
+        {
+          "id": "f-aws-web-24",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/real-time-logs.html",
+          "anchor": "CloudFront real-time access logs are delivered to the data stream of your choice in Amazon Kinesis Data Streams.",
+          "ja": "リアルタイムログは指定した Kinesis Data Streams へ配信される。"
+        },
+        {
+          "id": "f-aws-web-25",
+          "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html",
+          "anchor": "Authenticate users through an identity provider (IdP) that is OpenID Connect (OIDC) compliant.",
+          "ja": "ALB は OIDC 準拠の IdP で利用者を認証できる。"
+        },
+        {
+          "id": "f-aws-web-26",
+          "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
+          "anchor": "Other methods (for example, the AWS CLI, AWS CloudFormation, and the AWS CDK) – The default security policy is ELBSecurityPolicy-2016-08.",
+          "ja": "CLI・CloudFormation・CDK で作る HTTPS リスナーの既定ポリシーは ELBSecurityPolicy-2016-08。"
+        },
+        {
+          "id": "f-aws-web-28",
+          "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-access-logs.html",
+          "anchor": "Access logs is an optional feature of Elastic Load Balancing that is disabled by default.",
+          "ja": "ALB のアクセスログは任意機能で既定は無効。"
+        },
+        {
+          "id": "f-aws-web-29",
+          "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-connection-logs.html",
+          "anchor": "Connection logs is an optional feature of Elastic Load Balancing that is disabled by default.",
+          "ja": "ALB の接続ログは任意機能で既定は無効。"
+        },
+        {
+          "id": "f-aws-web-32",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html",
+          "anchor": "SSL/TLS certificates for CloudFront can only be requested (or imported) in the us-east-1 AWS Region in AWS Certificate Manager (ACM).",
+          "ja": "CloudFront 用証明書は us-east-1 の ACM でのみ発行・インポートできる。"
+        },
+        {
+          "id": "f-aws-web-33",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html",
+          "anchor": "To configure CloudFront to use HTTPS for origin requests, set the Origin Protocol Policy setting to HTTPS Only.",
+          "ja": "オリジンへの通信を HTTPS にするにはオリジンプロトコルポリシーを HTTPS Only にする。"
+        },
+        {
+          "id": "f-aws-web-34",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging.html",
+          "anchor": "You can log the viewer requests that come to your CloudFront distributions, or you can log the CloudFront service activity (API activity) in your AWS account.",
+          "ja": "CloudFront はビューワーのリクエストと、サービスの API 操作の両方をログに残せる。"
+        },
+        {
+          "id": "f-aws-web-35",
+          "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html",
+          "anchor": "Inbound NACL rules are not evaluated for traffic from CloudFront to your VPC origin.",
+          "ja": "CloudFront から VPC origin への通信では受信方向の NACL は評価されない。"
+        }
+      ]
+    },
+    {
+      "id": "aws-iot-core",
+      "cloud": "AWS",
+      "name": "AWS IoT Core (IoT・センサー端末の接続)",
+      "category": "IoT",
+      "summary": "センサー等の組込み機器が、デバイスごとの X.509 クライアント証明書で AWS IoT Core のデバイスエンドポイントへ相互 TLS 接続 (MQTT 8883、ALPN を使う 443、MQTT over WSS 443、HTTPS) し、IoT ポリシーで許可されたトピックにだけ発行・購読する。ルールエンジンがメッセージを Lambda・DynamoDB・S3 などの業務システムへ流す。Device Defender の監査で証明書共有や過剰なポリシーを検査し、AWS IoT ログ (CloudWatch Logs) で接続・認証の失敗を追う。閉域にする場合は IoT データ用の VPC エンドポイントを使う。",
+      "useCases": [
+        "工場・ビル・店舗のセンサー値を収集して業務システムへ連携する",
+        "現場機器へ設定変更やコマンドをトピック経由で送る",
+        "拠点の閉域網 (DX / VPN) から VPC エンドポイント経由で機器データを集める"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "条件付き",
+          "client": "AWS IoT Device SDK を使うアプリ / ゲートウェイ",
+          "note": "PC をデバイス (ゲートウェイ・検証用クライアント) として MQTT / WSS で接続する場合に限る。利用者が業務システムを操作する経路ではない。",
+          "factRef": "f-aws-iot-01"
+        },
+        {
+          "device": "mac",
+          "support": "条件付き",
+          "client": "AWS IoT Device SDK を使うアプリ",
+          "note": "Windows と同じ。",
+          "factRef": "f-aws-iot-01"
+        },
+        {
+          "device": "linux",
+          "support": "条件付き",
+          "client": "AWS IoT Device SDK / ゲートウェイ機器 (Linux ベース)",
+          "note": "Linux ベースのゲートウェイ機器は iot として扱うのが自然。",
+          "factRef": "f-aws-iot-01"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "モバイルアプリ (Amazon Cognito ID + MQTT over WSS)",
+          "note": "Web・モバイルアプリは Cognito Identity で認証し、IoT ポリシーで購読先を絞る。",
+          "factRef": "f-aws-iot-23"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "モバイルアプリ (Amazon Cognito ID + MQTT over WSS)",
+          "note": "iOS と同じ。",
+          "factRef": "f-aws-iot-23"
+        },
+        {
+          "device": "browser",
+          "support": "条件付き",
+          "client": "Web アプリ (MQTT over WSS + SigV4 / カスタム認証)",
+          "note": "ブラウザからは WebSocket (443) で SigV4 またはカスタム認証を使う。",
+          "factRef": "f-aws-iot-01"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "拠点 LAN の IoT ゲートウェイ",
+          "note": "インターネット経由のほか、DX / VPN + IoT データ用 VPC エンドポイント (私設ホストゾーンで名前解決) で閉域接続できる。",
+          "factRef": "f-aws-iot-12"
+        },
+        {
+          "device": "iot",
+          "support": "可",
+          "client": "AWS IoT Device SDK / MQTT クライアント (X.509 証明書)",
+          "note": "デバイスごとに一意の証明書を持たせ、NTP で時刻を合わせてから接続する。ポート 443 で証明書認証する場合は ALPN (x-amzn-mqtt-ca) が必要。",
+          "factRef": "f-aws-iot-05"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "IoT / センサー端末",
+          "zone": "社外",
+          "protocol": "-",
+          "detail": "デバイス証明書と秘密鍵、Amazon のルート CA を保持し、NTP で時刻同期してから接続する。サーバー証明書を検証して偽のエンドポイントへの接続を防ぐ。",
+          "security": [
+            "デバイスごとに一意の X.509 証明書",
+            "サーバー証明書の検証",
+            "NTP による時刻同期"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット (または DX / VPN)",
+          "zone": "インターネット",
+          "protocol": "MQTT over TLS 8883 / MQTT 443 (ALPN x-amzn-mqtt-ca) / MQTT over WSS 443 / HTTPS 8443・443",
+          "detail": "デバイスエンドポイント (iot:Data-ATS) へ TLS 1.2 / 1.3 で接続する。閉域にする場合は VPC 内の IoT データ用エンドポイントへ向ける。",
+          "security": [
+            "VPC エンドポイントと SourceVpce 条件"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "gateway",
+          "name": "AWS IoT Core デバイスゲートウェイ / メッセージブローカー",
+          "zone": "AWS",
+          "protocol": "TLS 1.2 / 1.3 (ドメイン設定の TLS セキュリティポリシー)",
+          "detail": "相互 TLS でクライアント証明書を検証し、接続・発行・購読ごとに IoT ポリシーを評価する (既定は暗黙の拒否)。",
+          "security": [
+            "TLS セキュリティポリシーの指定",
+            "IoT ポリシーで最小権限"
+          ],
+          "logs": [
+            "AWS IoT ログ (CloudWatch Logs)"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "identity",
+          "name": "認証・認可 (X.509 証明書 / IoT ポリシー / Cognito / カスタム認証)",
+          "zone": "AWS",
+          "protocol": "-",
+          "detail": "証明書に付けた IoT ポリシーで clientId をモノの名前に固定し、トピックを限定する。ポリシー変更の反映には 6〜8 分かかる。",
+          "security": [
+            "IoT ポリシーで最小権限",
+            "証明書のローテーションと失効"
+          ],
+          "logs": [
+            "AWS IoT ログ (CloudWatch Logs)"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "hub",
+          "name": "AWS IoT ルールエンジン",
+          "zone": "AWS",
+          "protocol": "(サービス内) MQTT トピックストリーム",
+          "detail": "トピックの SQL でメッセージを選び、Lambda・DynamoDB・S3・Kinesis・HTTPS などのアクションへ送る。",
+          "security": [],
+          "logs": [
+            "AWS IoT ログ (CloudWatch Logs)"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "業務システム (Lambda / DynamoDB / S3 / Kinesis など)",
+          "zone": "AWS",
+          "protocol": "各サービスの API (ルールの IAM ロール)",
+          "detail": "ルールが引き受ける IAM ロールの権限で書き込む。",
+          "security": [],
+          "logs": []
+        },
+        {
+          "id": "h7",
+          "kind": "management",
+          "name": "AWS IoT 管理 API・Device Defender 監査",
+          "zone": "AWS",
+          "protocol": "HTTPS (SigV4)",
+          "detail": "モノ・証明書・ポリシー・ルールの管理と、定期監査によるセキュリティ設定の点検を行う。",
+          "security": [
+            "Device Defender 監査の定期実行",
+            "Device Defender Detect (既存利用者のみ)"
+          ],
+          "logs": [
+            "AWS IoT CloudTrail (管理 API)",
+            "Device Defender 監査結果"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "デバイスごとに一意の X.509 証明書",
+          "detail": "1 台に 1 つの証明書 (AWS IoT 生成 / 登録 CA 署名 / 未登録 CA 署名) を割り当て、証明書単位で失効・停止できるようにする。証明書の共有は Device Defender 監査で検出される。",
+          "level": "必須",
+          "setting": "AWS IoT > セキュリティ > 証明書 (作成 / 登録) → モノにアタッチ",
+          "threat": "1 台の鍵漏えいで全機器になりすまされる",
+          "factRef": "f-aws-iot-05"
+        },
+        {
+          "id": "c2",
+          "layer": "アクセス制御",
+          "title": "IoT ポリシーで最小権限",
+          "detail": "iot:Connect の Resource を client/${iot:Connection.Thing.ThingName} にし、Condition で iot:Connection.Thing.IsAttached=true を付ける。iot:Publish / iot:Subscribe / iot:Receive は自分のトピックだけにする。ワイルドカードの多用を避ける。",
+          "level": "必須",
+          "setting": "IoT ポリシー: iot:Connect (client/${iot:Connection.Thing.ThingName})、iot:Publish / iot:Subscribe (topic / topicfilter を限定)",
+          "threat": "侵害された 1 台が他の機器のデータを読み書きする",
+          "factRef": "f-aws-iot-08"
+        },
+        {
+          "id": "c3",
+          "layer": "暗号化",
+          "title": "TLS セキュリティポリシーの指定",
+          "detail": "ドメイン設定の TLS セキュリティポリシーを IoTSecurityPolicy_TLS13_1_2_2022_10 (TLS 1.2 / 1.3) 以上にする。新規ドメイン設定の既定はこのポリシー。旧ポリシー (TLS12_1_0_2015_01 等) は TLS 1.0 を許すため使わない。",
+          "level": "推奨",
+          "setting": "AWS IoT > 設定 > ドメイン設定 > TLS 設定 (securityPolicy)",
+          "threat": "古い TLS での盗聴・改ざん",
+          "factRef": "f-aws-iot-24"
+        },
+        {
+          "id": "c4",
+          "layer": "端末",
+          "title": "サーバー証明書の検証",
+          "detail": "デバイスは接続先が AWS IoT であること (iot.amazonaws.com の証明書・信頼された CA) を検証する。検証を省略するライブラリ設定にしない。",
+          "level": "必須",
+          "setting": "デバイスの TLS 設定 (ルート CA の指定、ホスト名検証の有効化)",
+          "threat": "偽エンドポイントによる中間者攻撃",
+          "factRef": "f-aws-iot-25"
+        },
+        {
+          "id": "c5",
+          "layer": "端末",
+          "title": "NTP による時刻同期",
+          "detail": "証明書の有効期限検証に時刻を使うため、NTP 同期が終わってから接続する。長期在庫で時計がずれる前提で設計する。",
+          "level": "推奨",
+          "setting": "デバイスのファームウェア (NTP クライアント)",
+          "threat": "期限切れ証明書の見逃し・正しい証明書での接続失敗",
+          "factRef": "f-aws-iot-09"
+        },
+        {
+          "id": "c6",
+          "layer": "運用・鍵管理",
+          "title": "証明書のローテーションと失効",
+          "detail": "期限前に証明書を入れ替える仕組みを機器に持たせ、紛失・廃棄した機器の証明書は INACTIVE / REVOKED にする。",
+          "level": "推奨",
+          "setting": "aws iot update-certificate --new-status INACTIVE | REVOKED",
+          "threat": "盗まれた機器・廃棄機器の証明書による接続",
+          "factRef": "f-aws-iot-26"
+        },
+        {
+          "id": "c7",
+          "layer": "監視・ログ",
+          "title": "AWS IoT ログ (V2) の有効化",
+          "detail": "ログ用 IAM ロールを作り、既定ログレベルを WARN か ERROR にして、調査対象のモノのグループ・クライアント ID だけ詳細レベルにする。V2 では AWSIotLogsV2 ロググループに出る。",
+          "level": "必須",
+          "setting": "aws iot set-v2-logging-options --role-arn <ロール> --default-log-level WARN、リソース別は set-v2-logging-level",
+          "threat": "認証失敗・不正接続の痕跡が残らない",
+          "factRef": "f-aws-iot-15"
+        },
+        {
+          "id": "c8",
+          "layer": "監視・ログ",
+          "title": "Device Defender 監査の定期実行",
+          "detail": "証明書の共有、過剰に許可された IoT ポリシー、期限切れ間近・失効済みでも有効な証明書、ログ無効 (LOGGING_DISABLED_CHECK) などを定期監査し、SNS で通知する。",
+          "level": "推奨",
+          "setting": "AWS IoT > Defend > 監査 > 設定 (チェック項目・SNS 通知) + スケジュール監査",
+          "threat": "設定の劣化・ベストプラクティスからの逸脱の放置",
+          "factRef": "f-aws-iot-20"
+        },
+        {
+          "id": "c9",
+          "layer": "ネットワーク",
+          "title": "VPC エンドポイントと SourceVpce 条件",
+          "detail": "IoT データ用インターフェイスエンドポイントを作り、私設ホストゾーンにエンドポイント IP の DNS レコードを手動で作る。IoT ポリシーで aws:SourceVpce などの条件を使い、エンドポイント経由以外の接続を拒否する。",
+          "level": "任意",
+          "setting": "VPC > エンドポイント (com.amazonaws.<region>.iot.data) + Route 53 私設ホストゾーン + IoT ポリシー Condition aws:SourceVpce",
+          "threat": "インターネット経由での機器なりすまし接続",
+          "factRef": "f-aws-iot-13"
+        },
+        {
+          "id": "c10",
+          "layer": "監視・ログ",
+          "title": "Device Defender Detect (既存利用者のみ)",
+          "detail": "Detect (ルール検知・ML 検知) は 2026-08-31 以降新規利用不可で保守モード。既存利用者は継続利用できる。新規の場合は公式が示す代替 (サンプルの異常検知パイプライン、オープンソースのデバイスエージェント) を検討する。",
+          "level": "任意",
+          "setting": "AWS IoT > Defend > Detect > セキュリティプロファイル (既存利用者のみ)",
+          "threat": "侵害された機器の異常な通信の見逃し",
+          "factRef": "f-aws-iot-21"
+        },
+        {
+          "id": "c11",
+          "layer": "データ保護",
+          "title": "IoT ログの閲覧権限を絞る",
+          "detail": "CloudWatch Logs にアクセスできる利用者は機器のデバッグ情報を見られる。ロググループの閲覧権限を運用担当に限る。",
+          "level": "推奨",
+          "setting": "IAM: logs:GetLogEvents / logs:FilterLogEvents の Resource を AWSIotLogsV2 に限定し付与先を絞る",
+          "threat": "ログ経由の機器情報・内部情報の漏えい",
+          "factRef": "f-aws-iot-18"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "AWS IoT ログ (CloudWatch Logs)",
+          "service": "CloudWatch Logs (ロググループ AWSIotLogsV2)",
+          "hop": "h3",
+          "records": "メッセージブローカー・ルールエンジンを通るメッセージの進行イベント。ERROR (例: 期限切れ証明書による認証失敗)、WARN、INFO (例: トピックの購読成功)、DEBUG (例: ルールの実行開始) の各レベル。V2 はモノのグループ・送信元 IP・クライアント ID・プリンシパル ID で絞り込める。",
+          "answers": [
+            "どの機器が認証に失敗しているか",
+            "どのクライアント ID がどのトピックを購読したか",
+            "ルールの実行は成功したか"
+          ],
+          "enable": "ログ用 IAM ロールを作り、set-v2-logging-options で既定ログレベルを設定する (有効化しないと記録されない)。",
+          "defaultOn": false,
+          "retention": "ロググループの保持設定に従う (既定は無期限)。大量通信時はサービス側でログを無効にされる場合がある。",
+          "factRef": "f-aws-iot-15"
+        },
+        {
+          "id": "l2",
+          "name": "AWS IoT CloudTrail (管理 API)",
+          "service": "AWS CloudTrail",
+          "hop": "h7",
+          "records": "証明書・ポリシー・モノ・ルールの作成・変更・削除などの API 呼び出し。デバイス側のデータプレーン操作 (接続・発行・購読) は記録されない。",
+          "answers": [
+            "誰が IoT ポリシーを書き換えたか",
+            "誰が証明書を作成・有効化したか"
+          ],
+          "enable": "イベント履歴は既定で有効。長期保存は証跡。",
+          "defaultOn": true,
+          "retention": "イベント履歴は 90 日。証跡で長期保存。",
+          "factRef": "f-aws-iot-19"
+        },
+        {
+          "id": "l3",
+          "name": "Device Defender 監査結果",
+          "service": "AWS IoT Device Defender (コンソール / SNS 通知)",
+          "hop": "h7",
+          "records": "監査チェックごとの不適合 (重大度 Critical / High / Medium / Low)。証明書の共有、過剰な IoT ポリシー、期限切れ間近の証明書、ログ無効など。",
+          "answers": [
+            "複数の機器が同じ証明書を使っていないか",
+            "過剰に許可された IoT ポリシーはどれか"
+          ],
+          "enable": "監査設定 (IAM ロール・チェック項目・SNS) を行い、オンデマンドまたはスケジュール監査を実行する。",
+          "defaultOn": false,
+          "retention": "保持期間は本調査では未確認",
+          "factRef": "f-aws-iot-20"
+        },
+        {
+          "id": "l4",
+          "name": "Device Defender Detect 違反 (既存利用者のみ)",
+          "service": "AWS IoT Device Defender Detect",
+          "hop": "h7",
+          "records": "接続パターンの変化、許可外の宛先への通信、送受信量の変化などの振る舞い違反",
+          "answers": [
+            "侵害の兆候がある機器はどれか"
+          ],
+          "enable": "セキュリティプロファイルを作成してモノのグループに割り当てる (2026-08-31 以降は新規利用不可)。",
+          "defaultOn": false,
+          "retention": "保持期間は本調査では未確認",
+          "factRef": "f-aws-iot-27"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "デバイスエンドポイントを確認",
+          "detail": "ATS エンドポイントのホスト名を取得し、機器の接続先に設定する。",
+          "console": "AWS IoT > 設定 > デバイスデータエンドポイント",
+          "cli": "aws iot describe-endpoint --endpoint-type iot:Data-ATS",
+          "security": "ATS のルート CA で検証するよう機器に設定する。",
+          "factRef": "f-aws-iot-03"
+        },
+        {
+          "no": 2,
+          "title": "ドメイン設定の TLS ポリシーを確認・指定",
+          "detail": "使用するドメイン設定の TLS セキュリティポリシーを TLS 1.2 以上のものにする。",
+          "console": "AWS IoT > 設定 > ドメイン設定 > 編集 (TLS 設定)",
+          "cli": "aws iot update-domain-configuration --domain-configuration-name iot-data-domain --tls-config securityPolicy=IoTSecurityPolicy_TLS13_1_2_2022_10",
+          "security": "既存エンドポイントのポリシーが古い場合は、機器の対応状況を確認して更新する。",
+          "factRef": "f-aws-iot-24"
+        },
+        {
+          "no": 3,
+          "title": "モノ (Thing) を登録",
+          "detail": "機器ごとにモノを作る。",
+          "console": "AWS IoT > 管理 > モノ > モノを作成",
+          "cli": "aws iot create-thing --thing-name sensor-0001",
+          "security": "モノの名前を MQTT の clientId と一致させる (ポリシー変数で使う)。",
+          "factRef": "f-aws-iot-08"
+        },
+        {
+          "no": 4,
+          "title": "デバイス証明書を作成",
+          "detail": "機器ごとに証明書と鍵を作る (量産時はフリートプロビジョニング等を使う)。",
+          "console": "AWS IoT > セキュリティ > 証明書 > 証明書を追加",
+          "cli": "aws iot create-keys-and-certificate --set-as-active --certificate-pem-outfile sensor-0001.crt --public-key-outfile sensor-0001.pub --private-key-outfile sensor-0001.key",
+          "security": "秘密鍵は機器の安全な領域に保存し、作業端末から消す。",
+          "factRef": "f-aws-iot-04"
+        },
+        {
+          "no": 5,
+          "title": "最小権限の IoT ポリシーを作成・アタッチ",
+          "detail": "clientId をモノの名前に固定し、トピックを限定したポリシーを証明書に付け、証明書をモノに付ける。",
+          "console": "AWS IoT > セキュリティ > ポリシー > ポリシーを作成",
+          "cli": "aws iot create-policy --policy-name sensor-least-privilege --policy-document file://iot-policy.json ; aws iot attach-policy --policy-name sensor-least-privilege --target arn:aws:iot:ap-northeast-1:111122223333:cert/xxxx ; aws iot attach-thing-principal --thing-name sensor-0001 --principal arn:aws:iot:ap-northeast-1:111122223333:cert/xxxx",
+          "security": "ポリシー変更の反映には 6〜8 分かかるため、失効時は証明書の無効化も併用する。",
+          "factRef": "f-aws-iot-06"
+        },
+        {
+          "no": 6,
+          "title": "AWS IoT ログを有効化",
+          "detail": "ログ用ロールを作り、V2 ログを WARN で有効にする。",
+          "console": "AWS IoT > 設定 > ログ > ログ記録を管理",
+          "cli": "aws iot set-v2-logging-options --role-arn arn:aws:iam::111122223333:role/IoTLoggingRole --default-log-level WARN",
+          "security": "DEBUG は必要な対象と期間に限る。ロググループの閲覧権限を絞る。",
+          "factRef": "f-aws-iot-15"
+        },
+        {
+          "no": 7,
+          "title": "ルールで業務システムへ連携",
+          "detail": "トピックの SQL と送り先アクション (Lambda / DynamoDB 等)、エラーアクションを設定する。",
+          "console": "AWS IoT > メッセージのルーティング > ルール > ルールを作成",
+          "cli": "aws iot create-topic-rule --rule-name sensor_to_lambda --topic-rule-payload file://topic-rule.json",
+          "security": "ルールが使う IAM ロールは送り先リソースへの書き込みだけに絞る。",
+          "factRef": "f-aws-iot-22"
+        },
+        {
+          "no": 8,
+          "title": "Device Defender 監査を設定",
+          "detail": "監査用ロールと SNS 通知を設定し、スケジュール監査を作る。",
+          "console": "AWS IoT > Defend > 監査 > 設定",
+          "cli": "aws iot update-account-audit-configuration --role-arn arn:aws:iam::111122223333:role/IoTAuditRole --audit-check-configurations file://audit-checks.json ; aws iot create-scheduled-audit --scheduled-audit-name weekly-audit --frequency WEEKLY --day-of-week MON --target-check-names DEVICE_CERTIFICATE_SHARED_CHECK IOT_POLICY_OVERLY_PERMISSIVE_CHECK LOGGING_DISABLED_CHECK",
+          "security": "不適合は重大度順に対処期限を決める。",
+          "factRef": "f-aws-iot-20"
+        },
+        {
+          "no": 9,
+          "title": "(任意) VPC エンドポイントで閉域化",
+          "detail": "IoT データ用のインターフェイスエンドポイントを作り、私設ホストゾーンにエンドポイント IP の DNS レコードを作る。",
+          "console": "VPC > エンドポイント > 作成 (AWS IoT Core データ) / Route 53 > ホストゾーン (プライベート)",
+          "cli": "aws ec2 create-vpc-endpoint --vpc-id vpc-0123456789abcdef0 --vpc-endpoint-type Interface --service-name com.amazonaws.ap-northeast-1.iot.data --subnet-ids subnet-0123456789abcdef0 --security-group-ids sg-0123456789abcdef0",
+          "security": "VPC エンドポイントポリシーは使えないため、IoT ポリシーの VPC 条件キーで制御する。",
+          "factRef": "f-aws-iot-12"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "機器の秘密鍵・証明書の盗難",
+          "impact": "攻撃者が正規機器になりすましてデータを送る・コマンドを受ける。",
+          "mitigations": [
+            "c1",
+            "c6",
+            "c8"
+          ]
+        },
+        {
+          "threat": "侵害された機器による横展開",
+          "impact": "他の機器のトピックを読み書きされる。",
+          "mitigations": [
+            "c2",
+            "c8"
+          ]
+        },
+        {
+          "threat": "中間者攻撃・偽エンドポイント",
+          "impact": "通信内容の盗聴・改ざん、機器の乗っ取り。",
+          "mitigations": [
+            "c4",
+            "c3",
+            "c5"
+          ]
+        },
+        {
+          "threat": "不正接続・認証失敗の見逃し",
+          "impact": "侵害の発見が遅れる。",
+          "mitigations": [
+            "c7",
+            "c10",
+            "c8"
+          ]
+        },
+        {
+          "threat": "インターネット経由の接続試行",
+          "impact": "閉域前提の機器網が外部から狙われる。",
+          "mitigations": [
+            "c9",
+            "c2"
+          ]
+        },
+        {
+          "threat": "ログ経由の情報漏えい",
+          "impact": "機器の内部情報が閲覧権限のある人に見られる。",
+          "mitigations": [
+            "c11"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "AWS IoT Device Defender Detect は 2026-08-31 から新規顧客に提供されない (保守モード、既存顧客は継続利用可)。Audit は引き続き提供。",
+          "factRef": "f-aws-iot-21"
+        },
+        {
+          "text": "IoT データ用 VPC エンドポイントは 1 つで同時接続 100,000 台まで。",
+          "factRef": "f-aws-iot-10"
+        },
+        {
+          "text": "IoT データ用 VPC エンドポイントはゾーン・リージョンの公開 DNS レコードを使えず、私設ホストゾーンに DNS レコードを手動で作る必要がある。VPC エンドポイントポリシーは非対応。",
+          "factRef": "f-aws-iot-11"
+        },
+        {
+          "text": "IoT ポリシーの変更が効くまで 6〜8 分かかる。",
+          "factRef": "f-aws-iot-06"
+        },
+        {
+          "text": "デバイス側のデータプレーン操作 (接続・発行・購読) は CloudTrail に記録されない。CloudWatch で監視する。",
+          "factRef": "f-aws-iot-19"
+        },
+        {
+          "text": "大量通信時は AWS IoT のログがサービス側で無効にされる場合がある。",
+          "factRef": "f-aws-iot-28"
+        },
+        {
+          "text": "ポート 443 で X.509 証明書認証する機器は ALPN 拡張 (x-amzn-mqtt-ca 等) を実装する必要がある。",
+          "factRef": "f-aws-iot-03"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-aws-iot-01",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html",
+          "anchor": "AWS IoT Core supports devices and clients that use the MQTT and the MQTT over WebSocket Secure (WSS) protocols to publish and subscribe to messages",
+          "ja": "AWS IoT Core は MQTT と MQTT over WSS で発行・購読する機器・クライアントに対応する。"
+        },
+        {
+          "id": "f-aws-iot-03",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html",
+          "anchor": "When using default endpoint configurations, clients that connect on port 443 with X.509 client certificate authentication must implement the",
+          "ja": "既定のエンドポイント設定でポート 443 に X.509 証明書認証で接続するクライアントは ALPN を実装する必要がある。"
+        },
+        {
+          "id": "f-aws-iot-04",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/x509-client-certs.html",
+          "anchor": "Client certificates must be registered with AWS IoT before a client can communicate with AWS IoT.",
+          "ja": "クライアント証明書は通信前に AWS IoT に登録する必要がある。"
+        },
+        {
+          "id": "f-aws-iot-05",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/x509-client-certs.html",
+          "anchor": "We recommend that each device or client be given a unique certificate to enable fine-grained client management actions, including certificate revocation.",
+          "ja": "失効などの細かな管理のため、機器ごとに一意の証明書を推奨している。"
+        },
+        {
+          "id": "f-aws-iot-06",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-policies.html",
+          "anchor": "Changes made to a policy can take anywhere between 6 and 8 minutes to become effective because of how AWS IoT caches the policy documents.",
+          "ja": "ポリシー変更の反映には 6〜8 分かかる。"
+        },
+        {
+          "id": "f-aws-iot-08",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/security-best-practices.html",
+          "anchor": "All devices or users should have an AWS IoT policy in AWS IoT that only allows it to connect with a known client ID, and to publish and subscribe to an identified and fixed set of topics.",
+          "ja": "既知のクライアント ID での接続と、決まったトピックへの発行・購読だけを許すポリシーにすべき。"
+        },
+        {
+          "id": "f-aws-iot-09",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/security-best-practices.html",
+          "anchor": "The device should wait until it synchronizes with an NTP server before it tries to connect to AWS IoT Core.",
+          "ja": "機器は NTP 同期が終わってから AWS IoT Core に接続すべき。"
+        },
+        {
+          "id": "f-aws-iot-10",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/IoTCore-VPC.html",
+          "anchor": "Each VPC endpoint supports 100,000 total concurrent connected devices.",
+          "ja": "VPC エンドポイント 1 つで同時接続 100,000 台まで。"
+        },
+        {
+          "id": "f-aws-iot-11",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/IoTCore-VPC.html",
+          "anchor": "For VPC endpoints that are created for the AWS IoT Core data plane, AWS IoT Core doesn't support using zonal or regional public DNS records.",
+          "ja": "データプレーン用 VPC エンドポイントではゾーン・リージョンの公開 DNS レコードを使えない。"
+        },
+        {
+          "id": "f-aws-iot-12",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/IoTCore-VPC.html",
+          "anchor": "You must manually create DNS records in a private hosted zone that is attached to your VPC.",
+          "ja": "VPC に関連付けた私設ホストゾーンに DNS レコードを手動で作る必要がある。"
+        },
+        {
+          "id": "f-aws-iot-13",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/IoTCore-VPC.html",
+          "anchor": "You can restrict device access to AWS IoT Core to be allowed only through VPC endpoint by using VPC",
+          "ja": "VPC の条件キーで、VPC エンドポイント経由の接続だけを許可できる。"
+        },
+        {
+          "id": "f-aws-iot-15",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/configure-logging.html",
+          "anchor": "You must enable logging by using the AWS IoT console, CLI, or API before you can monitor and log AWS IoT activity.",
+          "ja": "AWS IoT の操作を記録するにはまずログを有効化する必要がある。"
+        },
+        {
+          "id": "f-aws-iot-18",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/configure-logging.html",
+          "anchor": "Users with access to CloudWatch Logs can see debugging information from your devices.",
+          "ja": "CloudWatch Logs にアクセスできる人は機器のデバッグ情報を見られる。"
+        },
+        {
+          "id": "f-aws-iot-19",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-using-cloudtrail.html",
+          "anchor": "AWS IoT data plane actions (device side) are not logged by CloudTrail.",
+          "ja": "デバイス側のデータプレーン操作は CloudTrail に記録されない。"
+        },
+        {
+          "id": "f-aws-iot-20",
+          "url": "https://docs.aws.amazon.com/iot-device-defender/latest/devguide/device-defender-audit.html",
+          "anchor": "An AWS IoT Device Defender audit looks at account- and device-related settings and policies to ensure security measures are in place.",
+          "ja": "Device Defender 監査はアカウントと機器の設定・ポリシーを点検する。"
+        },
+        {
+          "id": "f-aws-iot-21",
+          "url": "https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-availability-change.html",
+          "anchor": "The AWS IoT Device Defender detect feature will no longer be available to new customers starting August 31, 2026.",
+          "ja": "Device Defender Detect は 2026-08-31 から新規顧客に提供されない。"
+        },
+        {
+          "id": "f-aws-iot-22",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-rules.html",
+          "anchor": "Rules give your devices the ability to interact with AWS services.",
+          "ja": "ルールで機器のデータを AWS サービスへ連携できる。"
+        },
+        {
+          "id": "f-aws-iot-23",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/security-best-practices.html",
+          "anchor": "Devices generally use X.509 client certificates. Web and mobile applications use Amazon Cognito Identity.",
+          "ja": "機器は X.509 証明書、Web・モバイルアプリは Cognito Identity を使うのが一般的。"
+        },
+        {
+          "id": "f-aws-iot-24",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/iot-endpoints-tls-config.html",
+          "anchor": "If you create a new domain configuration, the security policy will default to IoTSecurityPolicy_TLS13_1_2_2022_10 for all regions excluding AWS GovCloud (US).",
+          "ja": "新規ドメイン設定の TLS セキュリティポリシーの既定は IoTSecurityPolicy_TLS13_1_2_2022_10。"
+        },
+        {
+          "id": "f-aws-iot-25",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/security-best-practices.html",
+          "anchor": "When you connect your device to AWS IoT, ensure that you're talking to AWS IoT and not another server impersonating AWS IoT.",
+          "ja": "接続先が AWS IoT 本物であり、なりすましサーバーでないことを確かめる。"
+        },
+        {
+          "id": "f-aws-iot-26",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/x509-client-certs.html",
+          "anchor": "Devices and clients must also support rotation and replacement of certificates to help ensure smooth operation as certificates expire.",
+          "ja": "機器は証明書の期限切れに備えてローテーション・交換に対応する必要がある。"
+        },
+        {
+          "id": "f-aws-iot-27",
+          "url": "https://docs.aws.amazon.com/iot-device-defender/latest/devguide/device-defender-detect.html",
+          "anchor": "AWS IoT Device Defender Detect lets you identify unusual behavior that might indicate a compromised device by monitoring the behavior of your devices.",
+          "ja": "Detect は機器の振る舞いを監視し、侵害の兆候となる異常を見つける。"
+        },
+        {
+          "id": "f-aws-iot-28",
+          "url": "https://docs.aws.amazon.com/iot/latest/developerguide/configure-logging.html",
+          "anchor": "If high traffic is detected, our service may disable logging in your account.",
+          "ja": "高トラフィックを検知するとサービス側でログを無効にする場合がある。"
+        }
+      ]
+    }
+  ],
+  "platformLogs": [
+    {
+      "id": "pl1",
+      "cloud": "AWS",
+      "name": "CloudTrail イベント履歴",
+      "service": "AWS CloudTrail",
+      "hop": "",
+      "records": "管理イベント (コンソール・CLI・SDK・API による作成・変更・削除) をリージョン単位で記録。閲覧・検索・ダウンロード可能で変更不可。",
+      "answers": [
+        "誰が・いつ・どこから・どの API を呼んだか (直近 90 日)"
+      ],
+      "enable": "アカウント作成時から有効。設定不要。",
+      "defaultOn": true,
+      "retention": "過去 90 日 (変更不可)。それ以上は証跡か CloudTrail Lake が必要。",
+      "factRef": "f-aws-plat-01"
+    },
+    {
+      "id": "pl2",
+      "cloud": "AWS",
+      "name": "CloudTrail 証跡 (組織証跡)",
+      "service": "AWS CloudTrail → Amazon S3 (任意で CloudWatch Logs)",
+      "hop": "",
+      "records": "既定は全管理イベント (読み取り・書き込み)。データイベント (S3 オブジェクト操作・Lambda 実行など) と Insights は既定で含まれず、イベントセレクターで追加する (追加料金)。ログファイル整合性検証 (SHA-256 / RSA 署名) を付けられる。",
+      "answers": [
+        "90 日より前の操作は誰が行ったか",
+        "組織内の全アカウントの操作",
+        "ログファイルが改ざん・削除されていないか"
+      ],
+      "enable": "管理アカウント (または委任管理者) で組織証跡を作成し、全リージョン・ログファイル検証・KMS 暗号化を有効にする。",
+      "defaultOn": false,
+      "retention": "S3 バケットのライフサイクル設定に従う",
+      "factRef": "f-aws-plat-05"
+    },
+    {
+      "id": "pl3",
+      "cloud": "AWS",
+      "name": "VPC フローログ",
+      "service": "CloudWatch Logs / Amazon S3 / Amazon Data Firehose",
+      "hop": "",
+      "records": "ネットワークインターフェイスを出入りする IP 通信。既定形式はバージョン 2 の項目 (version、account-id、interface-id、srcaddr、dstaddr、srcport、dstport、protocol、packets、bytes、start、end、action、log-status) で、追加項目はカスタム形式で指定する。",
+      "answers": [
+        "どの送信元からどの宛先・ポートへ通信したか",
+        "SG / NACL で拒否された通信はあるか"
+      ],
+      "enable": "VPC・サブネット・ENI 単位でフローログを作る (通信経路の外で収集するため性能に影響しない)。",
+      "defaultOn": false,
+      "retention": "送り先の設定に従う (CloudWatch Logs は既定無期限)",
+      "factRef": "f-aws-plat-07"
+    },
+    {
+      "id": "pl4",
+      "cloud": "AWS",
+      "name": "Transit Gateway フローログ",
+      "service": "CloudWatch Logs / Amazon S3 / Firehose",
+      "hop": "",
+      "records": "Transit Gateway を出入りする IP 通信のフロー記録",
+      "answers": [
+        "VPC 間・オンプレ間をどの通信が通ったか"
+      ],
+      "enable": "Transit Gateway の所有者がフローログを作成する。",
+      "defaultOn": false,
+      "retention": "送り先の設定に従う",
+      "factRef": "f-aws-plat-11"
+    },
+    {
+      "id": "pl5",
+      "cloud": "AWS",
+      "name": "Route 53 Resolver クエリログ",
+      "service": "CloudWatch Logs / Amazon S3 / Firehose",
+      "hop": "",
+      "records": "VPC 発の DNS クエリと応答 (VPC ID、送信元 IP、インスタンス ID、クエリ名、レコード種別、応答コード、応答データ、DNS Firewall の判定)。インバウンド / アウトバウンド Resolver エンドポイント経由のクエリも対象。キャッシュ応答は記録されない。",
+      "answers": [
+        "どのインスタンスが不審なドメインを引いたか",
+        "DNS Firewall で遮断された問い合わせはどれか"
+      ],
+      "enable": "クエリログ設定を作り、対象 VPC に関連付ける。",
+      "defaultOn": false,
+      "retention": "送り先の設定に従う",
+      "factRef": "f-aws-plat-12"
+    },
+    {
+      "id": "pl6",
+      "cloud": "AWS",
+      "name": "GuardDuty 検出結果",
+      "service": "Amazon GuardDuty",
+      "hop": "",
+      "records": "基礎データソース (CloudTrail 管理イベント、VPC フローログ、Route 53 Resolver DNS クエリログ) を独立した複製ストリームで分析した脅威の検出結果。利用者側でフローログ等を有効にする必要はなく、元ログは分析後に破棄される。",
+      "answers": [
+        "悪性 IP・ドメインとの通信や不審な API 操作はあるか"
+      ],
+      "enable": "各リージョンで GuardDuty を有効化する (組織では委任管理者で一括)。",
+      "defaultOn": false,
+      "retention": "保持期間は本調査では未確認",
+      "factRef": "f-aws-plat-14"
+    },
+    {
+      "id": "pl7",
+      "cloud": "AWS",
+      "name": "Security Hub CSPM の検査結果",
+      "service": "AWS Security Hub CSPM / Security Hub",
+      "hop": "",
+      "records": "AWS Foundational Security Best Practices (FSBP) などの標準に基づくコントロールの評価結果 (例: CloudTrail.1、EC2.6、GuardDuty.1、WorkSpaces.1、CloudFront.15、ELB.17)。Security Hub に自動で送られ、他サービスの検出と相関される。",
+      "answers": [
+        "ベストプラクティスから外れた設定はどれか"
+      ],
+      "enable": "Security Hub CSPM を有効化し FSBP 標準を有効にする (AWS Config の記録が前提)。",
+      "defaultOn": false,
+      "retention": "保持期間は本調査では未確認",
+      "factRef": "f-aws-plat-16"
+    },
+    {
+      "id": "pl8",
+      "cloud": "AWS",
+      "name": "AWS Config の構成履歴",
+      "service": "AWS Config",
+      "hop": "",
+      "records": "リソースの構成・リソース間の関係と、その時系列の変化",
+      "answers": [
+        "セキュリティグループや WAF の設定がいつどう変わったか"
+      ],
+      "enable": "設定レコーダーを有効にし、サービスにリンクされたロールで記録する。",
+      "defaultOn": false,
+      "retention": "保持期間は本調査では未確認",
+      "factRef": "f-aws-plat-18"
+    },
+    {
+      "id": "pl9",
+      "cloud": "AWS",
+      "name": "CloudWatch Logs の保持期間 (共通)",
+      "service": "CloudWatch Logs",
+      "hop": "",
+      "records": "各サービスのログを格納するロググループ",
+      "answers": [
+        "ログがいつまで残るか"
+      ],
+      "enable": "ロググループごとに保持期間を設定する (aws logs put-retention-policy)。",
+      "defaultOn": true,
+      "retention": "既定は無期限。保持期間を過ぎたログは削除される (削除まで最大 72 時間程度かかる場合あり)。",
+      "factRef": "f-aws-plat-19"
+    },
+    {
+      "id": "pl10",
+      "cloud": "AWS",
+      "name": "CloudTrail データイベント",
+      "service": "AWS CloudTrail (証跡 / CloudTrail Lake)",
+      "hop": "",
+      "records": "リソース上の操作 (S3 オブジェクトの読み書き、Lambda 関数の実行など)。高度なイベントセレクターで対象リソース・操作を絞れる。",
+      "answers": [
+        "誰がどの S3 オブジェクトを読んだ・書いたか"
+      ],
+      "enable": "証跡またはイベントデータストアでデータイベントを追加で選ぶ (既定では記録されない、追加料金あり)。",
+      "defaultOn": false,
+      "retention": "証跡の配信先 (S3) またはイベントデータストアの保持設定に従う",
+      "factRef": "f-aws-plat-03"
+    },
+    {
+      "id": "pl11",
+      "cloud": "AWS",
+      "name": "CloudTrail ログファイル整合性検証",
+      "service": "AWS CloudTrail (ダイジェストファイル)",
+      "hop": "",
+      "records": "証跡が配信したログファイルのハッシュ (SHA-256) と RSA 署名入りのダイジェスト",
+      "answers": [
+        "配信後にログファイルが改ざん・削除されていないか",
+        "ある期間にログが配信されなかったことを示せるか"
+      ],
+      "enable": "証跡作成時に --enable-log-file-validation を付け、aws cloudtrail validate-logs で検証する。",
+      "defaultOn": false,
+      "retention": "S3 バケットのライフサイクル設定に従う",
+      "factRef": "f-aws-plat-06"
+    }
+  ],
+  "platformControls": [
+    {
+      "id": "pc1",
+      "cloud": "AWS",
+      "layer": "ID・認証",
+      "title": "ルートユーザーの MFA",
+      "detail": "全てのアカウント種別でルートユーザーに MFA が必要で、未設定なら初回サインイン試行から 14 日以内に登録を求められる。FIDO セキュリティキーを推奨し、複数台 (最大 8 台) 登録する。",
+      "level": "必須",
+      "setting": "IAM > セキュリティ認証情報 (ルートユーザー) > MFA デバイスの割り当て",
+      "threat": "ルートユーザーの乗っ取りによるアカウント全体の掌握",
+      "factRef": "f-aws-plat-20"
+    },
+    {
+      "id": "pc2",
+      "cloud": "AWS",
+      "layer": "ID・認証",
+      "title": "ルートのアクセスキーを作らない・メンバーのルート資格情報を削除",
+      "detail": "ルートユーザーのアクセスキーは作らない。Organizations のメンバーアカウントではルート資格情報 (パスワード・アクセスキー・MFA) を削除する。",
+      "level": "必須",
+      "setting": "IAM > ルートアクセス管理 (Organizations)",
+      "threat": "ルート資格情報の漏えい",
+      "factRef": "f-aws-plat-22"
+    },
+    {
+      "id": "pc3",
+      "cloud": "AWS",
+      "layer": "ID・認証",
+      "title": "IAM Identity Center による一時認証情報",
+      "detail": "人の利用者は IdP とフェデレーションし、一時認証情報でアクセスさせる。集中管理には IAM Identity Center を使い、長期のアクセスキーを持たせない。",
+      "level": "必須",
+      "setting": "IAM Identity Center > ID ソース (外部 IdP) + 許可セット",
+      "threat": "長期アクセスキーの漏えい",
+      "factRef": "f-aws-plat-24"
+    },
+    {
+      "id": "pc4",
+      "cloud": "AWS",
+      "layer": "アクセス制御",
+      "title": "SCP によるガードレール",
+      "detail": "SCP で組織内の IAM ユーザー・ロールの最大権限を決める (例: CloudTrail・GuardDuty の停止禁止、許可リージョン以外の禁止)。SCP 自体は権限を付与しない。",
+      "level": "推奨",
+      "setting": "AWS Organizations > ポリシー > サービスコントロールポリシー (全機能を有効にした組織)",
+      "threat": "メンバーアカウントでの監視停止・想定外リージョンの利用",
+      "factRef": "f-aws-plat-25"
+    },
+    {
+      "id": "pc5",
+      "cloud": "AWS",
+      "layer": "監視・ログ",
+      "title": "組織証跡 (全リージョン・ログ検証・暗号化)",
+      "detail": "読み取り・書き込みの管理イベントを含む全リージョンの組織証跡を作り、ログファイル整合性検証と KMS 暗号化を有効にする。Security Hub CSPM の CloudTrail.1 / CloudTrail.2 / CloudTrail.4 に対応する。",
+      "level": "必須",
+      "setting": "aws cloudtrail create-trail --is-multi-region-trail --is-organization-trail --enable-log-file-validation --kms-key-id <キー>",
+      "threat": "操作証跡の欠落・改ざん",
+      "factRef": "f-aws-plat-32"
+    },
+    {
+      "id": "pc6",
+      "cloud": "AWS",
+      "layer": "監視・ログ",
+      "title": "GuardDuty を全リージョンで有効化",
+      "detail": "GuardDuty はリージョン単位のサービスのため、使っていないリージョンも含め全対応リージョンで有効にする (組織では委任管理者で自動有効化)。",
+      "level": "推奨",
+      "setting": "aws guardduty create-detector --enable (各リージョン)",
+      "threat": "不正アクセス・マルウェア通信の見逃し",
+      "factRef": "f-aws-plat-34"
+    },
+    {
+      "id": "pc7",
+      "cloud": "AWS",
+      "layer": "監視・ログ",
+      "title": "Security Hub CSPM と FSBP 標準",
+      "detail": "Security Hub CSPM で AWS Foundational Security Best Practices 標準を有効にし、Security Hub とあわせて使う。",
+      "level": "推奨",
+      "setting": "aws securityhub enable-security-hub --enable-default-standards",
+      "threat": "設定ミスの放置",
+      "factRef": "f-aws-plat-33"
+    },
+    {
+      "id": "pc8",
+      "cloud": "AWS",
+      "layer": "監視・ログ",
+      "title": "AWS Config の記録",
+      "detail": "AWS Config をサービスにリンクされたロールで有効にし、リソース構成の変化を記録する (Security Hub CSPM の評価の前提)。",
+      "level": "推奨",
+      "setting": "AWS Config > 設定 > 記録 (サービスにリンクされたロール)",
+      "threat": "設定変更の追跡不能",
+      "factRef": "f-aws-plat-35"
+    },
+    {
+      "id": "pc9",
+      "cloud": "AWS",
+      "layer": "監視・ログ",
+      "title": "全 VPC で VPC フローログ",
+      "detail": "全ての VPC でフローログを有効にする (FSBP EC2.6)。",
+      "level": "推奨",
+      "setting": "aws ec2 create-flow-logs --resource-type VPC --resource-ids <VPC ID> --traffic-type ALL --log-destination-type s3 --log-destination <バケット ARN>",
+      "threat": "ネットワーク上の不審通信の追跡不能",
+      "factRef": "f-aws-plat-31"
+    },
+    {
+      "id": "pc10",
+      "cloud": "AWS",
+      "layer": "データ保護",
+      "title": "S3 ブロックパブリックアクセス",
+      "detail": "新しいバケットは既定で公開されないが、ポリシーや ACL で公開できてしまうため、アカウント (または組織) 単位でブロックパブリックアクセスを有効にする。ログ用バケットも対象。",
+      "level": "推奨",
+      "setting": "S3 > ブロックパブリックアクセス (アカウントの設定) / Organizations の S3 ポリシー",
+      "threat": "ログバケット・データの誤公開",
+      "factRef": "f-aws-plat-28"
+    },
+    {
+      "id": "pc11",
+      "cloud": "AWS",
+      "layer": "暗号化",
+      "title": "EBS のデフォルト暗号化",
+      "detail": "リージョンごとに EBS の既定暗号化を有効にし、新規ボリュームとスナップショットのコピーを暗号化させる。既存ボリュームには効かない。",
+      "level": "推奨",
+      "setting": "EC2 > アカウントの属性 > EBS 暗号化 (リージョンごと)",
+      "threat": "ディスク・スナップショットからのデータ漏えい",
+      "factRef": "f-aws-plat-29"
+    },
+    {
+      "id": "pc12",
+      "cloud": "AWS",
+      "layer": "端末",
+      "title": "EC2 の IMDSv2 必須化",
+      "detail": "EC2 のインスタンスメタデータを IMDSv2 (トークン必須) にする (FSBP EC2.8)。",
+      "level": "推奨",
+      "setting": "aws ec2 modify-instance-metadata-options --instance-id <ID> --http-tokens required",
+      "threat": "SSRF によるインスタンスロール認証情報の窃取",
+      "factRef": "f-aws-plat-36"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f-aws-plat-01",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html",
+      "anchor": "The event history provides a viewable, searchable, downloadable, and immutable record of the past 90 days of management events in an AWS Region.",
+      "ja": "イベント履歴はリージョンごとに過去 90 日の管理イベントを変更不可の形で提供する。"
+    },
+    {
+      "id": "f-aws-plat-02",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html",
+      "anchor": "For an ongoing record of events in your AWS account past 90 days, create a trail or a CloudTrail Lake event data store.",
+      "ja": "90 日を超えて記録を残すには証跡か CloudTrail Lake のイベントデータストアを作る。"
+    },
+    {
+      "id": "f-aws-plat-03",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/logging-data-events-with-cloudtrail.html",
+      "anchor": "By default, trails and event data stores do not log data events.",
+      "ja": "証跡とイベントデータストアは既定でデータイベントを記録しない。"
+    },
+    {
+      "id": "f-aws-plat-04",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/logging-management-events-with-cloudtrail.html",
+      "anchor": "By default, trails and event data stores log management events and don't include data or Insights events.",
+      "ja": "証跡は既定で管理イベントを記録し、データイベントと Insights は含まない。"
+    },
+    {
+      "id": "f-aws-plat-05",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/creating-trail-organization.html",
+      "anchor": "you can create a trail that logs all events for all AWS accounts in that organization.",
+      "ja": "組織内の全アカウントのイベントを記録する組織証跡を作れる。"
+    },
+    {
+      "id": "f-aws-plat-06",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+      "anchor": "This feature is built using industry standard algorithms: SHA-256 for hashing and SHA-256 with RSA for digital signing.",
+      "ja": "ログファイル整合性検証は SHA-256 のハッシュと RSA 署名で改ざんを検出する。"
+    },
+    {
+      "id": "f-aws-plat-07",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+      "anchor": "Flow log data can be published to the following locations: Amazon CloudWatch Logs, Amazon S3, or Amazon Data Firehose.",
+      "ja": "VPC フローログの出力先は CloudWatch Logs・S3・Firehose。"
+    },
+    {
+      "id": "f-aws-plat-08",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html",
+      "anchor": "With the default format, the flow log records include the version 2 fields, in the order shown in the",
+      "ja": "既定形式のフローログはバージョン 2 の項目を決まった順で含む。"
+    },
+    {
+      "id": "f-aws-plat-09",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+      "anchor": "Flow log data is collected outside of the path of your network traffic, and therefore does not affect network throughput or latency.",
+      "ja": "フローログは通信経路の外で収集されるため性能に影響しない。"
+    },
+    {
+      "id": "f-aws-plat-10",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html",
+      "anchor": "You cannot customize or change the default format.",
+      "ja": "既定形式は変更できない (別の項目が必要ならカスタム形式を使う)。"
+    },
+    {
+      "id": "f-aws-plat-11",
+      "url": "https://docs.aws.amazon.com/vpc/latest/tgw/tgw-flow-logs.html",
+      "anchor": "Transit Gateway Flow Logs is a feature of AWS Transit Gateway that enables you to capture information about the IP traffic going to and from your transit gateways.",
+      "ja": "Transit Gateway フローログは Transit Gateway を出入りする IP 通信を記録する。"
+    },
+    {
+      "id": "f-aws-plat-12",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html",
+      "anchor": "Queries that originate in Amazon Virtual Private Cloud VPCs that you specify, as well as the responses to those DNS queries.",
+      "ja": "Resolver クエリログは指定した VPC 発の DNS クエリと応答を記録する。"
+    },
+    {
+      "id": "f-aws-plat-13",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-query-logs.html",
+      "anchor": "VPC Resolver query logging logs only unique queries, not queries that VPC Resolver is able to respond to from the cache.",
+      "ja": "キャッシュから応答したクエリは記録されない。"
+    },
+    {
+      "id": "f-aws-plat-14",
+      "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html",
+      "anchor": "You don't need to create or configure VPC flow logs in your account for GuardDuty to access this data.",
+      "ja": "GuardDuty のためにフローログを作成・設定する必要はない。"
+    },
+    {
+      "id": "f-aws-plat-15",
+      "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_data-sources.html",
+      "anchor": "GuardDuty extracts various fields from these logs sources for profiling and anomaly detection, and then discards these logs.",
+      "ja": "GuardDuty はログから項目を抽出して分析した後、ログを破棄する。"
+    },
+    {
+      "id": "f-aws-plat-16",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/what-are-securityhub-services.html",
+      "anchor": "Security Hub CSPM findings are routed to Security Hub automatically, where they're correlated with findings from other security services, such as Amazon Inspector, to generate exposures.",
+      "ja": "Security Hub CSPM の検出結果は Security Hub に自動で送られ、他サービスの検出と相関される。"
+    },
+    {
+      "id": "f-aws-plat-17",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "It provides a set of controls that detect when AWS accounts and resources deviate from security best practices.",
+      "ja": "FSBP 標準はアカウントとリソースのベストプラクティス逸脱を検出するコントロール群。"
+    },
+    {
+      "id": "f-aws-plat-18",
+      "url": "https://docs.aws.amazon.com/config/latest/developerguide/WhatIsConfig.html",
+      "anchor": "AWS Config provides a detailed view of the configuration of AWS resources in your AWS account.",
+      "ja": "AWS Config はアカウント内のリソース構成を詳しく見せる。"
+    },
+    {
+      "id": "f-aws-plat-19",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html",
+      "anchor": "By default, log data is stored in CloudWatch Logs indefinitely.",
+      "ja": "CloudWatch Logs のログは既定で無期限に保存される。"
+    },
+    {
+      "id": "f-aws-plat-20",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html",
+      "anchor": "All AWS account types (standalone, management, and member accounts) require MFA to be configured for their root user.",
+      "ja": "全てのアカウント種別でルートユーザーに MFA の設定が必要。"
+    },
+    {
+      "id": "f-aws-plat-21",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html",
+      "anchor": "Users must register MFA within 14 days of their first sign-in attempt to access the AWS Management Console if MFA is not already enabled.",
+      "ja": "MFA 未設定なら初回サインイン試行から 14 日以内に登録が必要。"
+    },
+    {
+      "id": "f-aws-plat-22",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html",
+      "anchor": "We strongly recommend that you do not create access keys for your root user because the root user has full access to all AWS services and resources in the account, including billing information.",
+      "ja": "ルートユーザーのアクセスキーは作らないよう強く推奨している。"
+    },
+    {
+      "id": "f-aws-plat-23",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html",
+      "anchor": "For multiple AWS accounts managed through AWS Organizations, we recommend removing root user credentials from member accounts to help prevent unauthorized use.",
+      "ja": "Organizations のメンバーアカウントではルート資格情報の削除を推奨している。"
+    },
+    {
+      "id": "f-aws-plat-24",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html",
+      "anchor": "Require your human users to use temporary credentials when accessing AWS.",
+      "ja": "人の利用者には一時認証情報で AWS にアクセスさせる。"
+    },
+    {
+      "id": "f-aws-plat-25",
+      "url": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+      "anchor": "SCPs offer central control over the maximum available permissions for the IAM users and IAM roles in your organization.",
+      "ja": "SCP は組織内の IAM ユーザー・ロールの最大権限を一元管理する。"
+    },
+    {
+      "id": "f-aws-plat-26",
+      "url": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+      "anchor": "SCPs do not grant permissions to the IAM users and IAM roles in your organization.",
+      "ja": "SCP 自体は権限を付与しない。"
+    },
+    {
+      "id": "f-aws-plat-28",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+      "anchor": "By default, new buckets, access points, and objects don't allow public access.",
+      "ja": "新しいバケット・アクセスポイント・オブジェクトは既定で公開されない。"
+    },
+    {
+      "id": "f-aws-plat-29",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/encryption-by-default.html",
+      "anchor": "Encryption by default has no effect on existing EBS volumes or snapshots.",
+      "ja": "EBS の既定暗号化は既存のボリューム・スナップショットには効かない。"
+    },
+    {
+      "id": "f-aws-plat-30",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "[GuardDuty.1] GuardDuty should be enabled",
+      "ja": "FSBP に GuardDuty 有効化の検査がある。"
+    },
+    {
+      "id": "f-aws-plat-31",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "[EC2.6] VPC flow logging should be enabled in all VPCs",
+      "ja": "FSBP に全 VPC でのフローログ有効化の検査がある。"
+    },
+    {
+      "id": "f-aws-plat-32",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "[CloudTrail.1] CloudTrail should be enabled and configured with at least one multi-Region trail that includes read and write management events",
+      "ja": "FSBP に、読み書きの管理イベントを含むマルチリージョン証跡の検査がある。"
+    },
+    {
+      "id": "f-aws-plat-33",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/what-are-securityhub-services.html",
+      "anchor": "As a best practice, we recommend enabling both services.",
+      "ja": "Security Hub と Security Hub CSPM の両方の有効化を推奨している。"
+    },
+    {
+      "id": "f-aws-plat-34",
+      "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_settingup.html",
+      "anchor": "We highly recommend that you enable GuardDuty in all supported AWS Regions.",
+      "ja": "GuardDuty は全対応リージョンで有効にすることを強く推奨している。"
+    },
+    {
+      "id": "f-aws-plat-35",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "[Config.1] AWS Config should be enabled and use the service-linked role for resource recording",
+      "ja": "FSBP に AWS Config をサービスにリンクされたロールで有効化する検査がある。"
+    },
+    {
+      "id": "f-aws-plat-36",
+      "url": "https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html",
+      "anchor": "[EC2.8] EC2 instances should use Instance Metadata Service Version 2 (IMDSv2)",
+      "ja": "FSBP に EC2 の IMDSv2 利用の検査がある。"
+    },
+    {
+      "id": "f-aws-plat-37",
+      "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_settingup.html",
+      "anchor": "GuardDuty is a Regional service, meaning any of the configuration procedures you follow on this page must be repeated in each Region that you want to monitor with GuardDuty.",
+      "ja": "GuardDuty はリージョン単位のため、監視したい各リージョンで設定する。"
+    }
+  ],
+  "notes": [
+    "WorkSpaces Applications (旧 AppStream 2.0) について、提供終了・新規受付終了の公式告知は見つからなかった (2026-10-24 時点)。逆に WorkSpaces Pools と WorkSpaces Secure Browser の移行先として推奨されている。",
+    "WorkSpaces の iPad クライアント自体の新規提供終了・サポート終了日は公式に見つからなかった (EOL 表では iPad 2.x は Supported)。ただし iPad クライアントは PCoIP 専用で、PCoIP は 2027-10-31 にサポート終了するため、事実上 DCV の Web Access (PWA) への切り替えが必要になる。iPad クライアントの要件表は iOS 8.0〜17.0 の記載のままで、現行 iPadOS の正式対応範囲は確認できず。",
+    "WorkSpaces の Linux クライアントのプロトコル対応は、クライアント一覧表 (amazon-workspaces-clients) では DCV のみ、利用開始ガイド (workspaces-user-getting-started) では PCoIP・DCV 両対応と記載が食い違う。",
+    "WorkSpaces で端末のローカルドライブを WorkSpace にマウントする「ドライブ リダイレクト」に当たる機能は公式に見つからず、DCV のファイル転送 (My Storage) と USB リダイレクトのみ確認した。",
+    "WorkSpaces の信頼済みデバイスを CLI で設定するオプションは確認できず (modify-workspace-access-properties は ALLOW / DENY のみ)。コンソール手順で記載した。",
+    "WorkSpaces の CloudWatch メトリクス、Device Defender 監査結果、GuardDuty 検出結果、Security Hub CSPM の検査結果、AWS Config 履歴の保持期間は今回のページでは確認できず。",
+    "Session Manager と EC2 Instance Connect Endpoint をモバイル端末 (iOS / Android) のブラウザで使えるかは公式に明記がない。",
+    "EC2 Instance Connect Endpoint のサービスへ、オンプレから Direct Connect / VPN 経由の私設経路で到達する方法は公式に確認できなかった。また EICE 経由の接続で使う通信ポート (端末 → EICE サービス) の番号は公式記載を確認できず。",
+    "Session Manager のポートフォワーディングに必要な SSM Agent の最低版は、前提条件ページ (3.0.222.0) とセッション開始ページ (2.3.672.0) で記載が異なる。",
+    "AWS IoT Core の既存 (既定) デバイスエンドポイントに適用されている TLS セキュリティポリシーの既定値は明記を確認できず。新規ドメイン設定の既定 (IoTSecurityPolicy_TLS13_1_2_2022_10) のみ確認した。",
+    "EventBridge の CLI 例で使った detail-type 'AWS API Call via CloudTrail' は EventBridge の一般仕様で、今回取得したページ (Session Manager のコンソール手順の表記は 'AWS API Call through CloudTrail') とは表記が異なる。"
+  ]
+}

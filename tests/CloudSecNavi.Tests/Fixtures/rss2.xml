@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>t</title>
+<item><guid isPermaLink="false">CVE-2026-0001</guid><title>CVE-2026-0001 Windows Remote Desktop Remote Code Execution Vulnerability</title><link>https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-0001</link><description>&lt;p&gt;Fix for &lt;b&gt;RDP&lt;/b&gt;&lt;/p&gt;</description><pubDate>Fri, 23 Oct 2026 07:00:00 -0700</pubDate><category>CVE</category></item>
+<item><guid>CVE-2026-0002</guid><title>CVE-2026-0002 Microsoft Excel Information Disclosure</title><link>https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-0002</link><description>Excel</description><pubDate>Thu, 22 Oct 2026 07:00:00 PDT</pubDate></item>
+</channel></rss>

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CloudSecNavi.Core/CloudSecNavi.Core.csproj" />
+    <Project Path="src/CloudSecNavi.App/CloudSecNavi.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CloudSecNavi.Tests/CloudSecNavi.Tests.csproj" />
+  </Folder>
+</Solution>

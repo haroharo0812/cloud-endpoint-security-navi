@@ -1,0 +1,4 @@
+﻿{"changeNumber":422,"cloud":"Public","values":[
+{"name":"AzureFrontDoor.Backend","id":"AzureFrontDoor.Backend","properties":{"changeNumber":10,"region":"","addressPrefixes":["147.243.0.0/16","2a01:111:2050::/44"]}},
+{"name":"AzureCloud.japaneast","id":"AzureCloud.japaneast","properties":{"changeNumber":50,"region":"japaneast","addressPrefixes":["4.0.0.0/20"]}},
+{"name":"ActionGroup","id":"ActionGroup","properties":{"changeNumber":60,"region":"","addressPrefixes":["4.145.74.52/30"]}}]}

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1324" height="553.6" viewBox="0 0 1324 553.6" font-family="'Yu Gothic UI','Meiryo UI','Segoe UI',sans-serif">
+<title>Azure Virtual Desktop (仮想デスクトップ)</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7b8794"/></marker></defs>
+<rect x="0" y="0" width="1324" height="553.6" rx="0" fill="#ffffff"/>
+<text x="24" y="46" font-size="18" fill="#1f2933" text-anchor="start" font-weight="bold">[Azure] Azure Virtual Desktop (仮想デスクトップ)</text>
+<text x="24" y="66" font-size="12" fill="#52606d" text-anchor="start">仮想デスクトップ</text>
+<rect x="6" y="207.6" width="238" height="270" rx="10" fill="#f4f6f8"/>
+<text x="16" y="467.6" font-size="12" fill="#52606d" text-anchor="start" font-weight="bold">社外</text>
+<rect x="252" y="207.6" width="268" height="270" rx="10" fill="#fdf6e9"/>
+<text x="262" y="467.6" font-size="12" fill="#8a5a00" text-anchor="start" font-weight="bold">インターネット</text>
+<rect x="528" y="207.6" width="268" height="270" rx="10" fill="#e9f6f6"/>
+<text x="538" y="467.6" font-size="12" fill="#0d6b6b" text-anchor="start" font-weight="bold">Microsoft 網</text>
+<rect x="804" y="207.6" width="514" height="270" rx="10" fill="#e8f3fc"/>
+<text x="814" y="467.6" font-size="12" fill="#0f5a9c" text-anchor="start" font-weight="bold">Azure</text>
+<rect x="24" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="32" y="240.6" width="32" height="17" rx="4" fill="#e6edf7"/>
+<text x="38" y="252.1" font-size="10.5" fill="#1e5aa8">端末</text>
+<text x="32" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">利用者端末 (Windows</text>
+<text x="32" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">App / ブラウザー)</text>
+<rect x="24" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="30" y="348.1" font-size="10.5" fill="#1d6b36">リダイレクトの無効化</text>
+<rect x="24" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="30" y="372.1" font-size="10.5" fill="#1d6b36">画面キャプチャ保護</text>
+<line x1="198" y1="279.6" x2="296" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="247" y="223.1" font-size="9.5" fill="#52606d" text-anchor="middle">HTTPS / TLS 443</text>
+<text x="247" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">(*.wvd.microsoft.</text>
+<text x="247" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">com など)。RDP</text>
+<text x="247" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">Shortpath 公衆網は</text>
+<text x="247" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">UDP (STUN / TUR…</text>
+<rect x="300" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="308" y="240.6" width="82" height="17" rx="4" fill="#e6edf7"/>
+<text x="314" y="252.1" font-size="10.5" fill="#1e5aa8">インターネット</text>
+<text x="308" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">インターネット</text>
+<rect x="300" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="306" y="348.1" font-size="10.5" fill="#1d6b36">TLS 1.2 以上の暗号化</text>
+<line x1="474" y1="279.6" x2="572" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="523" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">TLS 443 (Azure</text>
+<text x="523" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">Front Door</text>
+<text x="523" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">経由で最寄りのゲー</text>
+<text x="523" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">トウェイ)</text>
+<rect x="576" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="584" y="240.6" width="52" height="17" rx="4" fill="#e6edf7"/>
+<text x="590" y="252.1" font-size="10.5" fill="#1e5aa8">接続終端</text>
+<text x="584" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">AVD ゲートウェイ /</text>
+<text x="584" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ブローカー (Microsoft</text>
+<text x="584" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">管理)</text>
+<rect x="576" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="582" y="348.1" font-size="10.5" fill="#1d6b36">逆接続 (受信ポート不要)</text>
+<rect x="576" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="582" y="372.1" font-size="10.5" fill="#1d6b36">TLS 1.2 以上の暗号化</text>
+<rect x="576" y="381.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="582" y="396.1" font-size="10.5" fill="#8a4b00">AVD 接続ログ (WVDConnection…</text>
+<rect x="576" y="405.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="582" y="420.1" font-size="10.5" fill="#8a4b00">AVD エラー ログ (WVDErrors)</text>
+<rect x="576" y="429.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="582" y="444.1" font-size="10.5" fill="#8a4b00">AVD フィード ログ (WVDFeeds)</text>
+<line x1="750" y1="279.6" x2="848" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="799" y="223.1" font-size="9.5" fill="#52606d" text-anchor="middle">セッション ホストか</text>
+<text x="799" y="235.1" font-size="9.5" fill="#52606d" text-anchor="middle">らの送信 TLS 443</text>
+<text x="799" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">(受信不要)。Shortp</text>
+<text x="799" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">ath 管理ネットワー</text>
+<text x="799" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">クは UDP 3390 受信</text>
+<rect x="852" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="860" y="240.6" width="52" height="17" rx="4" fill="#e6edf7"/>
+<text x="866" y="252.1" font-size="10.5" fill="#1e5aa8">接続終端</text>
+<text x="860" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">セッション ホスト (VNet</text>
+<text x="860" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">内の VM)</text>
+<rect x="852" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="348.1" font-size="10.5" fill="#1d6b36">エンドポイント保護と EDR</text>
+<rect x="852" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="372.1" font-size="10.5" fill="#1d6b36">利用者に管理者権限を与えない</text>
+<rect x="852" y="381.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="396.1" font-size="10.5" fill="#1d6b36">ディスク暗号化</text>
+<rect x="852" y="405.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="420.1" font-size="10.5" fill="#1d6b36">送信先の制限</text>
+<rect x="852" y="429.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="444.1" font-size="10.5" fill="#8a4b00">AVD Insights (セッショ…</text>
+<line x1="1026" y1="279.6" x2="1124" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="1075" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">業務システムのプロ</text>
+<text x="1075" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">トコル (VNet 内)</text>
+<rect x="1128" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="1136" y="240.6" width="72" height="17" rx="4" fill="#e6edf7"/>
+<text x="1142" y="252.1" font-size="10.5" fill="#1e5aa8">業務システム</text>
+<text x="1136" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">業務システム (VNet /</text>
+<text x="1136" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">ピアリング先 /</text>
+<text x="1136" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">オンプレ)</text>
+<rect x="1128" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1134" y="348.1" font-size="10.5" fill="#1d6b36">送信先の制限</text>
+<rect x="478" y="80" width="172" height="73.6" rx="8" fill="#fbfbfe" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="486" y="86" width="32" height="17" rx="4" fill="#efeafb"/>
+<text x="492" y="97.5" font-size="10.5" fill="#5b3fa0">認証</text>
+<text x="486" y="120" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">Microsoft Entra ID</text>
+<text x="486" y="136" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">(条件付きアクセス)</text>
+<line x1="564" y1="153.6" x2="662" y2="231.6" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<rect x="674" y="80" width="172" height="73.6" rx="8" fill="#fbfbfe" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="682" y="86" width="42" height="17" rx="4" fill="#efeafb"/>
+<text x="688" y="97.5" font-size="10.5" fill="#5b3fa0">制御面</text>
+<text x="682" y="120" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">Azure portal / Intune</text>
+<text x="682" y="136" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">(ホスト プール・RD…</text>
+<line x1="760" y1="153.6" x2="1214" y2="231.6" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="24" y="538.1" font-size="10.5" fill="#52606d" text-anchor="start">緑の札 = セキュリティ対策　橙の札 = 取れるログ　破線 = 経路の外 (認証・制御面)　※ = 公式の記述が変わった可能性 (要確認)</text>
+</svg>

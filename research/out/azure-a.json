@@ -1,0 +1,3217 @@
+{
+  "group": "azure-a",
+  "patterns": [
+    {
+      "id": "azure-site-to-site-vpn",
+      "cloud": "Azure",
+      "name": "Azure VPN Gateway サイト間 VPN (S2S)",
+      "category": "拠点接続",
+      "summary": "拠点のオンプレ VPN 機器と、ハブ VNet に置いた Azure VPN Gateway の間をインターネット越しの IPsec/IKE トンネルで結ぶ。拠点の社内 LAN 端末はクライアントソフトなしでハブ経由のピアリング先 (スポーク VNet) の業務システムへ到達する。認証は事前共有キー (PSK) が基本で、X.509 証明書認証も選べる。冗長化はアクティブ/アクティブ構成と AZ SKU (ゾーン冗長) で行い、通信検査はハブの Azure Firewall に集約する。",
+      "useCases": [
+        "本社・支店の社内 LAN 端末から Azure 上の業務システム (スポーク VNet) へ常時接続する",
+        "専用線 (ExpressRoute) を引かない小〜中規模拠点の Azure 接続",
+        "ExpressRoute のバックアップ経路",
+        "Azure 側ワークロードのインターネット向け通信を拠点のセキュリティ機器へ強制トンネリングして検査する"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "社外の単体端末は対象外。拠点 LAN に接続した Windows 端末は onprem として扱う。社外から使う場合は P2S VPN 方式を使う。"
+        },
+        {
+          "device": "mac",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "社外の単体端末は対象外。拠点 LAN 内の Mac は onprem と同じ扱い。"
+        },
+        {
+          "device": "linux",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "社外の単体端末は対象外。拠点 LAN 内の Linux は onprem と同じ扱い。"
+        },
+        {
+          "device": "ios",
+          "support": "対象外",
+          "client": "不要 (拠点 Wi-Fi/LAN 経由)",
+          "note": "拠点の社内 Wi-Fi に接続している場合だけ拠点経由で到達する。社外のモバイル回線からは使えない。"
+        },
+        {
+          "device": "android",
+          "support": "対象外",
+          "client": "不要 (拠点 Wi-Fi/LAN 経由)",
+          "note": "iOS と同じ。社外からは P2S VPN など別方式が必要。"
+        },
+        {
+          "device": "browser",
+          "support": "対象外",
+          "client": "不要",
+          "note": "ブラウザだけで社外から入る方式ではない。拠点 LAN 内のシンクライアントであれば onprem と同じ経路になる。"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "不要 (拠点の VPN 機器がトンネルを張る)",
+          "note": "端末側の設定は不要。拠点の VPN 機器 (CPE) が IPsec/IKE トンネルを張り、ローカル ネットワーク ゲートウェイに登録したアドレス空間の通信だけが Azure へ流れる。",
+          "factRef": "f-az-s2s-01"
+        },
+        {
+          "device": "iot",
+          "support": "条件付き",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "拠点 LAN 内のセンサー等は VPN 機器経由で VNet 内のサービスに到達できる。IoT Hub を Private Link で VNet 内に置いた場合の閉域接続にも使える (IoT Hub 方式を参照)。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "拠点の社内 LAN 端末",
+          "zone": "社内拠点",
+          "protocol": "社内 LAN (業務アプリの通信)",
+          "detail": "端末は VPN を意識しない。宛先が Azure 側アドレス空間なら拠点ルーター/VPN 機器へ送られる。",
+          "security": [
+            "拠点側ネットワーク分離"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "gateway",
+          "name": "オンプレ VPN 機器 (CPE)",
+          "zone": "社内拠点",
+          "protocol": "社内 LAN → IPsec 暗号化",
+          "detail": "VPN 機器が IKE で鍵交換し、IPsec でパケットを暗号化する。アクティブ/アクティブの Azure ゲートウェイには 2 本 (機器 2 台なら 4 本) のトンネルを張る。BGP を使う場合はこの機器が BGP ピアになる。",
+          "security": [
+            "強固な事前共有キー / 証明書認証",
+            "カスタム IPsec/IKE ポリシー",
+            "両インスタンスへのトンネル"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "internet",
+          "name": "インターネット",
+          "zone": "インターネット",
+          "protocol": "IPsec/IKE (IKEv2 推奨、IKEv1 も可)・NAT-T 対応",
+          "detail": "暗号化済みの IPsec パケットが公衆網を通る。中身は見えないが、ゲートウェイの公開 IP は外部から到達できるため DDoS 対策を併用する。",
+          "security": [
+            "IPsec による暗号化",
+            "DDoS Network Protection"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "Azure VPN Gateway (ハブ VNet の GatewaySubnet)",
+          "zone": "Azure",
+          "protocol": "IPsec/IKE (ルートベース)、任意で BGP",
+          "detail": "ハブ VNet の GatewaySubnet に置く仮想ネットワーク ゲートウェイがトンネルを終端する。AZ SKU (VpnGw1AZ 以上) を選ぶとゾーン冗長になる。Virtual WAN を使う場合は、同じ役割を Microsoft 管理の仮想ハブ内の VPN ゲートウェイが担う。",
+          "security": [
+            "AZ SKU (ゾーン冗長)",
+            "アクティブ/アクティブ",
+            "ルートベース VPN + BGP",
+            "診断ログ"
+          ],
+          "logs": [
+            "GatewayDiagnosticLog",
+            "TunnelDiagnosticLog",
+            "RouteDiagnosticLog",
+            "IKEDiagnosticLog",
+            "VPN Gateway メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "firewall",
+          "name": "Azure Firewall (ハブ VNet)",
+          "zone": "Azure",
+          "protocol": "復号後の業務通信 (TCP/UDP)",
+          "detail": "GatewaySubnet に関連付けたルート テーブル (UDR) でスポーク宛て通信の次ホップを Firewall にし、拠点⇔スポーク間をネットワーク/アプリケーション ルールで検査・記録する。Virtual WAN ではルーティング インテントで同じことを宣言的に設定する。",
+          "security": [
+            "Azure Firewall による集中検査",
+            "UDR による経路強制"
+          ],
+          "logs": [
+            "Azure Firewall ルール ログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "hub",
+          "name": "VNet ピアリング (ゲートウェイ転送)",
+          "zone": "Azure",
+          "protocol": "VNet ピアリング (Azure バックボーン)",
+          "detail": "ハブ側で「ゲートウェイ転送を許可」、スポーク側で「リモート ゲートウェイを使用」を設定し、スポークがハブの VPN Gateway を共有する。",
+          "security": [
+            "ハブ＆スポーク分離"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h7",
+          "kind": "workload",
+          "name": "スポーク VNet の業務システム",
+          "zone": "Azure",
+          "protocol": "業務アプリのプロトコル (例: HTTPS 443、SQL 1433)",
+          "detail": "NSG で拠点アドレスからの必要ポートだけを許可する。",
+          "security": [
+            "NSG による既定拒否"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h8",
+          "kind": "management",
+          "name": "Azure Monitor / Log Analytics / Microsoft Sentinel",
+          "zone": "Azure",
+          "protocol": "診断設定によるログ転送",
+          "detail": "VPN Gateway と Firewall の診断ログ、アクティビティ ログを集約し、トンネル断・経路変更・設定変更を相関分析する。",
+          "security": [
+            "診断データの保存先アクセス制限",
+            "Azure RBAC 最小権限"
+          ],
+          "logs": [
+            "アクティビティ ログ"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "強固な事前共有キー",
+          "detail": "接続 (Connection) の共有キーに 32 文字以上で英大文字・小文字・数字・記号を混ぜた値を設定し、オンプレ VPN 機器と一致させる。チュートリアル例の abc123 のような単純な値は使わない。キーは接続の [認証] ページか CLI で更新できる。",
+          "level": "必須",
+          "setting": "接続の Shared key (az network vpn-connection create --shared-key)",
+          "threat": "推測しやすい PSK による不正トンネル確立・なりすまし",
+          "factRef": "f-az-s2s-02"
+        },
+        {
+          "id": "c2",
+          "layer": "ID・認証",
+          "title": "X.509 証明書認証 (Key Vault + ユーザー割り当てマネージド ID)",
+          "detail": "PSK の代わりに証明書でトンネルを認証する。送信用証明書は Azure Key Vault に置き、ゲートウェイはユーザー割り当てマネージド ID で取り出す。Basic SKU 不可・Azure パブリック クラウドのみ。",
+          "level": "推奨",
+          "setting": "接続の認証方式 = 証明書 (Key Vault の送信証明書パス、受信証明書チェーン)",
+          "threat": "PSK の漏えい・使い回し",
+          "factRef": "f-az-s2s-03"
+        },
+        {
+          "id": "c3",
+          "layer": "暗号化",
+          "title": "カスタム IPsec/IKE ポリシー",
+          "detail": "既定の提案は相互接続性優先で、IKEv2 メイン モードは DH Group 2 (1024 ビット) のみを使う。接続ごとに IKE (暗号 AES256、整合性 SHA384、DH Group 24 または ECP384) と IPsec (GCMAES256、PFS24 または ECP384) を全項目指定し、オンプレ機器と揃える。部分指定は不可。",
+          "level": "推奨",
+          "setting": "接続の IPsec/IKE policy = Custom (az network vpn-connection ipsec-policy add)",
+          "threat": "弱い DH グループ・暗号による解読、ダウングレード",
+          "factRef": "f-az-s2s-16"
+        },
+        {
+          "id": "c4",
+          "layer": "ネットワーク",
+          "title": "ルートベース VPN + BGP",
+          "detail": "本番はルートベース ゲートウェイにし、BGP でトンネル断時の経路撤回と自動切替えを行う。オンプレへ広告する経路は必要最小限にする。",
+          "level": "推奨",
+          "setting": "ゲートウェイの VPN type = RouteBased、Configure BGP = Enabled (ASN、BGP ピア IP)",
+          "threat": "静的経路の設定ミスによる到達不能・意図しない経路",
+          "factRef": "f-az-s2s-17"
+        },
+        {
+          "id": "c5",
+          "layer": "ネットワーク",
+          "title": "アクティブ/アクティブ + 両インスタンスへのトンネル",
+          "detail": "ゲートウェイを active-active にすると 2 インスタンスがそれぞれ公開 IP を持つ。オンプレ機器から両方へトンネルを張らないと、メンテナンス時に接続が落ちる。フローの対称性は保証されないため、オンプレ側ファイアウォールが対称性を要求する場合は経路設計を調整する。",
+          "level": "推奨",
+          "setting": "Active-active mode = Enabled (Standard・Static の公開 IP を 2 つ)",
+          "threat": "ゲートウェイ単一インスタンス障害・メンテナンスによる業務停止",
+          "factRef": "f-az-s2s-07"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "AZ SKU (ゾーン冗長) を使う",
+          "detail": "VpnGw1AZ〜VpnGw5AZ を選ぶ。非 AZ の VpnGw1-5 は 2025-11-01 以降新規作成できず、2026-09-30 に退役する。未移行のゲートウェイは構成変更もできなくなる。",
+          "level": "必須",
+          "setting": "SKU = VpnGw1AZ 以上",
+          "threat": "ゾーン障害による接続断、退役 SKU による運用不能",
+          "factRef": "f-az-s2s-11"
+        },
+        {
+          "id": "c7",
+          "layer": "アクセス制御",
+          "title": "Azure Firewall でハブ集中検査",
+          "detail": "ハブに Azure Firewall を置き、GatewaySubnet のルート テーブルでスポーク宛ての次ホップを Firewall の IP にする。スポーク側は「仮想ネットワーク ゲートウェイのルート伝達」を無効化した UDR で Firewall を経由させる。",
+          "level": "推奨",
+          "setting": "GatewaySubnet とスポーク サブネットのルート テーブル (next hop = VirtualAppliance: Firewall IP)",
+          "threat": "侵害された拠点端末から Azure 内への横展開",
+          "factRef": "f-az-s2s-19"
+        },
+        {
+          "id": "c8",
+          "layer": "アクセス制御",
+          "title": "NSG による既定拒否",
+          "detail": "スポークの業務サブネットに NSG を付け、拠点アドレスから必要なポートだけ許可する。GatewaySubnet には NSG を付けない (ゲートウェイ動作に影響するため)。",
+          "level": "推奨",
+          "setting": "スポーク サブネットの NSG 受信規則",
+          "threat": "VPN 越しの不要ポートへの到達",
+          "factRef": "f-az-s2s-20"
+        },
+        {
+          "id": "c9",
+          "layer": "ネットワーク",
+          "title": "強制トンネリング (必要な場合)",
+          "detail": "Azure 側ワークロードのインターネット向け通信を拠点に戻して検査・監査する。BGP で 0.0.0.0/0 を広告するか、PowerShell で Default Site を設定する。特定サブネットだけ直接インターネットへ出す場合は UDR を併用する。",
+          "level": "任意",
+          "setting": "BGP の 0.0.0.0/0 広告、または Set-AzVirtualNetworkGatewayDefaultSite",
+          "threat": "Azure 上の VM からの無検査なインターネット通信・情報持ち出し",
+          "factRef": "f-az-s2s-21"
+        },
+        {
+          "id": "c10",
+          "layer": "アクセス制御",
+          "title": "Azure RBAC 最小権限",
+          "detail": "ゲートウェイ・接続・公開 IP を変更できる人を絞る。組込みロール Network Contributor を基本にし、広すぎる場合だけカスタム ロールを使う。",
+          "level": "推奨",
+          "setting": "リソース グループ/ゲートウェイのロール割り当て",
+          "threat": "管理者アカウント侵害による PSK 変更・経路改変・ログ停止",
+          "factRef": "f-az-s2s-28"
+        },
+        {
+          "id": "c11",
+          "layer": "監視・ログ",
+          "title": "診断設定で VPN Gateway ログを収集",
+          "detail": "GatewayDiagnosticLog / TunnelDiagnosticLog / RouteDiagnosticLog / IKEDiagnosticLog を Log Analytics へ送る。リソース ログは診断設定を作るまで収集されない。ポリシーベースのゲートウェイでは Gateway と Route の 2 カテゴリしか取れない。",
+          "level": "必須",
+          "setting": "ゲートウェイの [診断設定] (az monitor diagnostic-settings create)",
+          "threat": "トンネル断・設定変更・不正な経路注入の見逃し",
+          "factRef": "f-az-s2s-24"
+        },
+        {
+          "id": "c12",
+          "layer": "データ保護",
+          "title": "診断データ保存先のアクセス制限",
+          "detail": "VPN の診断ログには網の識別子・トンネル状態・経路・認証イベントが含まれるため、Log Analytics ワークスペース/ストレージ/Event Hubs の閲覧権限を限定する。",
+          "level": "推奨",
+          "setting": "ワークスペースのアクセス制御 (RBAC)",
+          "threat": "ログからのネットワーク構成情報漏えい",
+          "factRef": "f-az-s2s-25"
+        },
+        {
+          "id": "c13",
+          "layer": "運用・鍵管理",
+          "title": "Basic SKU を本番で使わない",
+          "detail": "Basic SKU はカスタム IPsec/IKE ポリシー・RADIUS・IPv6 などに対応せず、アクティブ/アクティブやゲートウェイ転送も使えない。",
+          "level": "必須",
+          "setting": "SKU 選択",
+          "threat": "暗号強度・冗長性を確保できない構成",
+          "factRef": "f-az-s2s-13"
+        },
+        {
+          "id": "c14",
+          "layer": "監視・ログ",
+          "title": "メトリクス アラート (トンネル帯域・BGP ピア状態)",
+          "detail": "TunnelAverageBandwidth や BGP Peer Status などのプラットフォーム メトリクスは自動収集される。トンネル断・BGP ピア断にアラートを設定する。",
+          "level": "推奨",
+          "setting": "Azure Monitor のメトリック アラート",
+          "threat": "回線断・ピア断の検知遅れ",
+          "factRef": "f-az-s2s-29"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "GatewayDiagnosticLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "ゲートウェイの構成イベント、プライマリ切替、メンテナンス イベント。OperationName に SetGatewayConfiguration / SetConnectionConfiguration / HostMaintenanceEvent / GatewayTenantPrimaryChanged など、Message に成功/失敗。",
+          "answers": [
+            "いつ誰の操作で構成が変わったか (アクティビティ ログと突合)",
+            "トンネル断はメンテナンスや構成変更と同時刻か"
+          ],
+          "enable": "ゲートウェイの [診断設定] でカテゴリ GatewayDiagnosticLog を選び、Log Analytics などへ送る。",
+          "defaultOn": false,
+          "retention": "送信先 (Log Analytics ワークスペース等) の保持設定に従う。既定値は今回確認していない。",
+          "factRef": "f-az-s2s-24"
+        },
+        {
+          "id": "l2",
+          "name": "TunnelDiagnosticLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "トンネルの状態変化 (TunnelConnected / TunnelDisconnected)、remoteIP_s (オンプレ機器の IP)、instance_s (GatewayTenantWorker_IN_0/1)、切断理由の要約。",
+          "answers": [
+            "どの拠点のトンネルがいつ切れたか",
+            "フェールオーバー (別インスタンスへの切替) だったか"
+          ],
+          "enable": "[診断設定] でカテゴリ TunnelDiagnosticLog を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-s2s-23"
+        },
+        {
+          "id": "l3",
+          "name": "RouteDiagnosticLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "静的経路の変更と BGP イベント (StaticRouteUpdate / BgpRouteUpdate / BgpConnectedEvent / BgpDisconnectedEvent)。",
+          "answers": [
+            "BGP ピアの接続/切断はいつか",
+            "予期しない経路の追加・撤回がないか"
+          ],
+          "enable": "[診断設定] でカテゴリ RouteDiagnosticLog を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-s2s-22"
+        },
+        {
+          "id": "l4",
+          "name": "IKEDiagnosticLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "IKE/IPsec 制御メッセージの詳細 ([SEND]/[RECEIVED]/[LOCAL]、SA_INIT の提案パラメーター、リモート/ローカル IP)。",
+          "answers": [
+            "トンネルが張れない原因 (ポリシー不一致・PSK 不一致)",
+            "どの暗号パラメーターで合意したか"
+          ],
+          "enable": "[診断設定] でカテゴリ IKEDiagnosticLog を有効化する。量が多いので必要期間のみ詳細分析に使う。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-s2s-24"
+        },
+        {
+          "id": "l5",
+          "name": "VPN Gateway メトリクス",
+          "service": "Azure Monitor メトリクス",
+          "hop": "h4",
+          "records": "TunnelAverageBandwidth、Tunnel Ingress/Egress Bytes・Packets、Tunnel Ingress Packet Drop Count、BGP Peer Status など。",
+          "answers": [
+            "トンネルの帯域・パケット破棄の推移",
+            "BGP ピアが落ちていないか"
+          ],
+          "enable": "設定不要で自動収集される。ログと合わせて分析する場合は診断設定でメトリクスもエクスポートする。",
+          "defaultOn": true,
+          "retention": "Azure Monitor メトリクスの保持期間に従う (今回は値を確認していない)。",
+          "factRef": "f-az-s2s-29"
+        },
+        {
+          "id": "l6",
+          "name": "Azure Firewall ルール ログ",
+          "service": "Log Analytics (リソース固有テーブル AZFWNetworkRule / AZFWApplicationRule など)",
+          "hop": "h5",
+          "records": "ネットワーク ルール・アプリケーション ルール・DNAT・脅威インテリジェンス・IDPS の一致ごとに、データ プレーンのパケット情報と一致したルールの属性。",
+          "answers": [
+            "拠点のどの端末がどのスポーク宛てに通信し、許可/拒否されたか",
+            "脅威インテリジェンスに一致した通信はあるか"
+          ],
+          "enable": "Firewall の [診断設定] でリソース固有テーブル (Resource specific) を選んでカテゴリを有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-s2s-20"
+        },
+        {
+          "id": "l7",
+          "name": "アクティビティ ログ",
+          "service": "Azure アクティビティ ログ (Log Analytics へ転送可)",
+          "hop": "h8",
+          "records": "サブスクリプション レベルの管理操作 (ゲートウェイ・接続・ローカル ネットワーク ゲートウェイ・診断設定の作成/更新/削除、実行者)。",
+          "answers": [
+            "誰が PSK・接続・経路設定を変更したか",
+            "診断設定が削除されていないか"
+          ],
+          "enable": "自動で記録される。長期保管・相関分析には Log Analytics へ転送する診断設定を作る。",
+          "defaultOn": true,
+          "retention": "既定の保持日数は今回確認していない。長期保管は Log Analytics などへ転送する。",
+          "factRef": "f-az-s2s-30"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "ハブ VNet と GatewaySubnet を作る",
+          "detail": "ハブ VNet を作り、名前が GatewaySubnet のサブネットを /27 以上で用意する。GatewaySubnet には VM などを置かない。",
+          "console": "仮想ネットワーク > 作成 > IP アドレス > サブネットの追加 (サブネットの目的: Virtual Network Gateway)",
+          "cli": "az network vnet create --name HubVNet --resource-group rg-hub --location japaneast --address-prefixes 10.1.0.0/16 --subnet-name Shared --subnet-prefixes 10.1.0.0/24 && az network vnet subnet create --vnet-name HubVNet --name GatewaySubnet --resource-group rg-hub --address-prefixes 10.1.255.0/27",
+          "security": "GatewaySubnet に NSG を付けない。将来の共存構成 (ER+VPN) を見込んで余裕のあるサイズにする。",
+          "factRef": "f-az-s2s-05"
+        },
+        {
+          "no": 2,
+          "title": "ゾーン冗長の Standard 公開 IP を 2 つ作る",
+          "detail": "アクティブ/アクティブ用に Standard・Static の公開 IP を 2 つ作る (ゾーン 1 2 3)。Basic SKU の公開 IP は使わない。",
+          "console": "パブリック IP アドレス > 作成 (SKU: Standard、割り当て: 静的、可用性ゾーン: ゾーン冗長)",
+          "cli": "az network public-ip create --name HubGWpip1 --resource-group rg-hub --allocation-method Static --sku Standard --version IPv4 --zone 1 2 3 && az network public-ip create --name HubGWpip2 --resource-group rg-hub --allocation-method Static --sku Standard --version IPv4 --zone 1 2 3",
+          "security": "Basic SKU 公開 IP は廃止に向けた移行対象であり、新規ゲートウェイには Standard が必要。",
+          "factRef": "f-az-s2s-12"
+        },
+        {
+          "no": 3,
+          "title": "AZ SKU の VPN Gateway をアクティブ/アクティブで作る",
+          "detail": "ルートベース、SKU は VpnGw2AZ など AZ SKU、Generation2、BGP を使う場合は ASN を指定する。作成に 45 分以上かかることがある。",
+          "console": "仮想ネットワーク ゲートウェイ > 作成 (ゲートウェイの種類: VPN、SKU: VpnGw2AZ、アクティブ/アクティブ モード: 有効、BGP の構成: 有効)",
+          "cli": "az network vnet-gateway create --name HubVpnGW --resource-group rg-hub --vnet HubVNet --public-ip-addresses HubGWpip1 HubGWpip2 --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --asn <AzureASN> --no-wait",
+          "security": "非 AZ の VpnGw1-5 は新規作成不可・2026-09-30 退役。Basic SKU は本番に使わない。",
+          "factRef": "f-az-s2s-09"
+        },
+        {
+          "no": 4,
+          "title": "ローカル ネットワーク ゲートウェイを作る",
+          "detail": "オンプレ VPN 機器の公開 IP と、Azure へ送るオンプレ側アドレス空間 (BGP なら BGP ピア IP と ASN) を登録する。機器が 2 台なら 2 つ作る。",
+          "console": "ローカル ネットワーク ゲートウェイ > 作成 (IP アドレス、アドレス空間、BGP 設定)",
+          "cli": "az network local-gateway create --name Site1 --resource-group rg-hub --gateway-ip-address <オンプレ機器の公開IP> --local-address-prefixes 192.168.0.0/16 --asn <OnpremASN> --bgp-peering-address <オンプレBGPピアIP>",
+          "security": "アドレス空間は必要最小限にし、Azure へ不要な経路を流さない。",
+          "factRef": "f-az-s2s-06"
+        },
+        {
+          "no": 5,
+          "title": "接続 (Connection) を作り、強固な共有キーを設定する",
+          "detail": "VNet ゲートウェイとローカル ネットワーク ゲートウェイを結ぶ IPsec 接続を作る。共有キーは 32 文字以上の複雑な値にする。証明書認証にする場合は Key Vault とユーザー割り当てマネージド ID を先に用意する。",
+          "console": "仮想ネットワーク ゲートウェイ > 接続 > 追加 (接続の種類: サイト対サイト (IPsec)、共有キー)",
+          "cli": "az network vpn-connection create --name Hub-to-Site1 --resource-group rg-hub --vnet-gateway1 HubVpnGW --local-gateway2 Site1 --shared-key <32文字以上のランダム値> --enable-bgp",
+          "security": "PSK をチャットやチケットに平文で残さない。可能なら証明書認証を使う。",
+          "factRef": "f-az-s2s-02"
+        },
+        {
+          "no": 6,
+          "title": "カスタム IPsec/IKE ポリシーを適用する",
+          "detail": "IKE と IPsec の全パラメーターを指定する。適用時に数秒の再接続が起きるため、オンプレ機器も同じ値にそろえてから実施する。",
+          "console": "接続 > 構成 > IPsec / IKE ポリシー: カスタム",
+          "cli": "az network vpn-connection ipsec-policy add --resource-group rg-hub --connection-name Hub-to-Site1 --ike-encryption AES256 --ike-integrity SHA384 --dh-group DHGroup24 --ipsec-encryption GCMAES256 --ipsec-integrity GCMAES256 --pfs-group PFS24 --sa-lifetime 27000 --sa-max-size 102400000",
+          "security": "既定提案の DH Group 2 を避ける。オンプレ機器と不一致だとトンネルが張れない。",
+          "factRef": "f-az-s2s-15"
+        },
+        {
+          "no": 7,
+          "title": "オンプレ VPN 機器を設定し、両インスタンスへトンネルを張る",
+          "detail": "Azure 側 2 つの公開 IP それぞれへトンネルを張り、同じ PSK と IPsec/IKE パラメーター、BGP 設定を入れる。対応機器の一覧は CLI で確認できる。",
+          "console": "オンプレ VPN 機器 (各ベンダー) の管理画面",
+          "cli": "az network vnet-gateway show-supported-devices --resource-group rg-hub --name HubVpnGW",
+          "security": "片側のインスタンスにしか張らないとメンテナンス時に切断される。",
+          "factRef": "f-az-s2s-07"
+        },
+        {
+          "no": 8,
+          "title": "スポーク VNet をゲートウェイ転送付きでピアリングする",
+          "detail": "ハブ側でゲートウェイ転送を許可し、スポーク側でリモート ゲートウェイを使う。",
+          "console": "仮想ネットワーク > ピアリング > 追加 (このVNetのゲートウェイまたはRoute Serverを使用 / リモートVNetのゲートウェイまたはRoute Serverを使用)",
+          "cli": "az network vnet peering create --name Hub-to-Spoke1 --resource-group rg-hub --vnet-name HubVNet --remote-vnet <SpokeVNetのリソースID> --allow-vnet-access --allow-forwarded-traffic --allow-gateway-transit && az network vnet peering create --name Spoke1-to-Hub --resource-group rg-spoke --vnet-name Spoke1VNet --remote-vnet <HubVNetのリソースID> --allow-vnet-access --allow-forwarded-traffic --use-remote-gateways",
+          "security": "スポークごとにゲートウェイを置かず、出入口をハブに集約して検査点を一つにする。",
+          "factRef": "f-az-s2s-18"
+        },
+        {
+          "no": 9,
+          "title": "Azure Firewall を経由させるルートを設定する",
+          "detail": "ハブに Azure Firewall を作成 (ポータル) し、GatewaySubnet 用ルート テーブルにスポーク宛て → Firewall のルートを、スポーク用ルート テーブルにはルート伝達を無効化してオンプレ宛て → Firewall のルートを入れる。",
+          "console": "ルート テーブル > 作成 > ルート (次ホップの種類: 仮想アプライアンス) > サブネット (GatewaySubnet / スポーク サブネット) に関連付け",
+          "cli": "az network route-table create --name rt-gatewaysubnet --resource-group rg-hub && az network route-table route create --route-table-name rt-gatewaysubnet --resource-group rg-hub --name to-spoke1 --address-prefix 10.2.0.0/16 --next-hop-type VirtualAppliance --next-hop-ip-address <FirewallのプライベートIP> && az network vnet subnet update --vnet-name HubVNet --name GatewaySubnet --resource-group rg-hub --route-table rt-gatewaysubnet && az network route-table create --name rt-spoke1 --resource-group rg-spoke --disable-bgp-route-propagation true",
+          "security": "ルート伝達を残す場合は、BGP で学習したオンプレ経路より具体的なルートで Firewall を経由させる。",
+          "factRef": "f-az-s2s-19"
+        },
+        {
+          "no": 10,
+          "title": "診断設定でゲートウェイのログを Log Analytics へ送る",
+          "detail": "4 カテゴリを有効化し、Firewall の診断設定も同じワークスペースへ送る。Sentinel に接続する場合は同じワークスペースを使う。",
+          "console": "仮想ネットワーク ゲートウェイ > 監視 > 診断設定 > 診断設定を追加",
+          "cli": "az monitor diagnostic-settings create --name vpngw-diag --resource <HubVpnGWのリソースID> --workspace <ワークスペースのリソースID> --logs '[{\"category\":\"GatewayDiagnosticLog\",\"enabled\":true},{\"category\":\"TunnelDiagnosticLog\",\"enabled\":true},{\"category\":\"RouteDiagnosticLog\",\"enabled\":true},{\"category\":\"IKEDiagnosticLog\",\"enabled\":true}]' --metrics '[{\"category\":\"AllMetrics\",\"enabled\":true}]'",
+          "security": "ワークスペースの閲覧権限を絞る。診断設定の削除はアクティビティ ログで監視する。",
+          "factRef": "f-az-s2s-24"
+        },
+        {
+          "no": 11,
+          "title": "接続状態と BGP ピアを確認する",
+          "detail": "接続の状態が Connected か、BGP ピアが確立しているかを確認する。",
+          "console": "仮想ネットワーク ゲートウェイ > 接続 (状態) / BGP ピア",
+          "cli": "az network vpn-connection show --name Hub-to-Site1 --resource-group rg-hub && az network vnet-gateway list-bgp-peer-status --name HubVpnGW --resource-group rg-hub",
+          "security": "想定外のプレフィックスを学習していないか list-learned-routes でも確認する。",
+          "factRef": "f-az-s2s-17"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "事前共有キーの漏えい・推測による不正トンネル",
+          "impact": "第三者の VPN 機器が拠点になりすまし、Azure の業務システムへ到達する。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c11"
+          ]
+        },
+        {
+          "threat": "弱い暗号パラメーターでの交渉 (ダウングレード)",
+          "impact": "通信内容の解読や改ざんのリスクが高まる。",
+          "mitigations": [
+            "c3",
+            "c13"
+          ]
+        },
+        {
+          "threat": "侵害された拠点端末からの横展開",
+          "impact": "VPN 越しにスポーク全体・管理ポートへ到達される。",
+          "mitigations": [
+            "c7",
+            "c8"
+          ]
+        },
+        {
+          "threat": "ゲートウェイ障害・メンテナンス・ゾーン障害",
+          "impact": "全拠点から業務システムへ接続できなくなる。",
+          "mitigations": [
+            "c5",
+            "c6",
+            "c14"
+          ]
+        },
+        {
+          "threat": "管理者アカウントの侵害による設定改変・ログ停止",
+          "impact": "PSK・経路・診断設定を書き換えられ、検知も遅れる。",
+          "mitigations": [
+            "c10",
+            "c11",
+            "c12"
+          ]
+        },
+        {
+          "threat": "BGP による不正・誤った経路の注入",
+          "impact": "通信が意図しない経路へ流れる、または到達不能になる。",
+          "mitigations": [
+            "c4",
+            "c11",
+            "c14"
+          ]
+        },
+        {
+          "threat": "Azure 上の VM からの無検査なインターネット通信",
+          "impact": "マルウェアの C2 通信や情報持ち出しを拠点のセキュリティ機器で捕捉できない。",
+          "mitigations": [
+            "c9",
+            "c7"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "2025-11-01 以降、AZ 非対応の VpnGw1-5 は新規作成できない。既存の非 AZ VpnGw1-5 は 2026-09-30 に退役し、未移行のゲートウェイは構成変更操作がエラーになる。",
+          "factRef": "f-az-s2s-11"
+        },
+        {
+          "text": "AZ 非対応ゲートウェイは構成変更ができなくなるため、同一 SKU ファミリ内で AZ SKU へ移行する (同ファミリ内ならダウンタイムなし)。",
+          "factRef": "f-az-s2s-10"
+        },
+        {
+          "text": "VPN Gateway の Basic SKU 公開 IP 廃止の期限は 2026 年 6 月末に変更された (時期は変更されることがある)。",
+          "factRef": "f-az-s2s-12"
+        },
+        {
+          "text": "Basic SKU はカスタム IPsec/IKE ポリシー・RADIUS・IPv6 などに対応しないため本番に向かない。",
+          "factRef": "f-az-s2s-13"
+        },
+        {
+          "text": "アクティブ/アクティブでもフローの対称ルーティングは保証されない。オンプレ側ファイアウォールが対称性を要求する場合は BGP 属性等で調整するかアクティブ/スタンバイにする。",
+          "factRef": "f-az-s2s-08"
+        },
+        {
+          "text": "ポリシーベースのゲートウェイで取れる診断ログは GatewayDiagnosticLog と RouteDiagnosticLog だけ。",
+          "factRef": "f-az-s2s-22"
+        },
+        {
+          "text": "カスタム IPsec/IKE ポリシーは IKE と IPsec の全パラメーター指定が必要で、部分指定はできない。",
+          "factRef": "f-az-s2s-15"
+        },
+        {
+          "text": "Virtual WAN を使う場合、S2S の終端は Microsoft 管理の仮想ハブ内 VPN ゲートウェイになり、ハブ内 Azure Firewall への誘導はルーティング インテント/ルーティング ポリシーで設定する (UDR は使わない)。",
+          "factRef": "f-az-s2s-26"
+        },
+        {
+          "text": "Virtual WAN のルーティング インテントは、プライベート通信とインターネット通信をハブ内の Azure Firewall/NVA/SaaS へ送るポリシーを各ハブ 1 つずつ持てる。",
+          "factRef": "f-az-s2s-27"
+        },
+        {
+          "text": "サイト間 VPN の証明書認証は Basic SKU 非対応で、Azure パブリック クラウドのみ。",
+          "factRef": "f-az-s2s-04"
+        },
+        {
+          "text": "既定の IPsec/IKE 提案は相互接続性優先で、IKEv2 メイン モードは DH Group 2 (1024 ビット) しか使わない。強い DH グループが必要ならカスタム ポリシーが必要。",
+          "factRef": "f-az-s2s-14"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-az-s2s-01",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/tutorial-site-to-site-portal",
+          "anchor": "This configuration uses a specified pre-shared key for the connection between the Azure VPN gateway and your on-premises VPN device.",
+          "ja": "サイト間接続は Azure VPN Gateway とオンプレ VPN 機器の間で指定した事前共有キーを使う。"
+        },
+        {
+          "id": "f-az-s2s-02",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/tutorial-site-to-site-portal",
+          "anchor": "We recommend that you generate a more complex key to use, with at least 32 characters",
+          "ja": "共有キーは 32 文字以上の複雑な値を生成して使うことを推奨する。"
+        },
+        {
+          "id": "f-az-s2s-03",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/site-to-site-certificate-authentication-gateway-about",
+          "anchor": "Certificate authentication provides stronger security compared to preshared keys (PSK) for VPN connections.",
+          "ja": "証明書認証は事前共有キーより強いセキュリティを提供する。"
+        },
+        {
+          "id": "f-az-s2s-04",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/site-to-site-certificate-authentication-gateway-about",
+          "anchor": "Certificates are securely stored in Azure Key Vault. Each VPN gateway accesses its certificates through a User-Assigned Managed Identity.",
+          "ja": "証明書は Azure Key Vault に保存され、各 VPN ゲートウェイはユーザー割り当てマネージド ID で取得する。"
+        },
+        {
+          "id": "f-az-s2s-05",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/tutorial-site-to-site-portal",
+          "anchor": "It's best to specify /27 or larger (/26, /25, etc.) for your gateway subnet.",
+          "ja": "ゲートウェイ サブネットは /27 以上で作るのがよい。"
+        },
+        {
+          "id": "f-az-s2s-06",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-active-active-gateways",
+          "anchor": "each Azure gateway instance has a unique public IP address, and each establishes an IPsec/IKE S2S VPN tunnel to the on-premises VPN device",
+          "ja": "アクティブ/アクティブでは各インスタンスが固有の公開 IP を持ち、それぞれオンプレ機器へトンネルを張る。"
+        },
+        {
+          "id": "f-az-s2s-07",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-active-active-gateways",
+          "anchor": "If you establish a tunnel to only one gateway VM instance, the connection will go down during maintenance.",
+          "ja": "片方のインスタンスにしかトンネルを張らないと、メンテナンス中に接続が落ちる。"
+        },
+        {
+          "id": "f-az-s2s-08",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq",
+          "anchor": "No, Azure does not guarantee symmetric routing for a given flow in Active-Active VPN mode.",
+          "ja": "アクティブ/アクティブではフローの対称ルーティングは保証されない。"
+        },
+        {
+          "id": "f-az-s2s-09",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/gateway-sku-consolidation",
+          "anchor": "You can no longer create new VPN gateways (VpnGw1-5 SKUs) that aren't supported by an availability zone.",
+          "ja": "AZ 非対応の VpnGw1-5 の VPN ゲートウェイは新規作成できなくなった (2025-11-01 から)。"
+        },
+        {
+          "id": "f-az-s2s-10",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/gateway-sku-consolidation",
+          "anchor": "Existing VPN gateways not supported by an availability zone will no longer allow configuration changes.",
+          "ja": "AZ 非対応の既存 VPN ゲートウェイは構成変更ができなくなる。"
+        },
+        {
+          "id": "f-az-s2s-11",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "New non-AZ VpnGw1-5 SKU creation is blocked effective November 1, 2025, and existing non-AZ VpnGw1-5 gateways retire on September 30, 2026.",
+          "ja": "非 AZ VpnGw1-5 は 2025-11-01 から新規作成不可、既存分は 2026-09-30 に退役する。"
+        },
+        {
+          "id": "f-az-s2s-12",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/whats-new",
+          "anchor": "Basic IP deprecation timeline for all VPN Gateways is moved to End of June 2026",
+          "ja": "全 VPN ゲートウェイの Basic 公開 IP 廃止の期限は 2026 年 6 月末に移った。"
+        },
+        {
+          "id": "f-az-s2s-13",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Avoid the Basic SKU for production deployments because it has limited support",
+          "ja": "Basic SKU はサポートが限られるため本番では避ける。"
+        },
+        {
+          "id": "f-az-s2s-14",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-compliance-crypto",
+          "anchor": "the IKEv2 main mode policies for Azure VPN gateways utilize only Diffie-Hellman Group 2 (1024 bits)",
+          "ja": "既定の IKEv2 メイン モード ポリシーは DH Group 2 (1024 ビット) だけを使う。"
+        },
+        {
+          "id": "f-az-s2s-15",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq",
+          "anchor": "you must specify all algorithms and parameters for both IKE (Main Mode) and IPsec (Quick Mode)",
+          "ja": "カスタム ポリシーでは IKE と IPsec の全アルゴリズムとパラメーターを指定する必要がある。"
+        },
+        {
+          "id": "f-az-s2s-16",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Configure VPN Gateway connections to use strong IPsec/IKE encryption and integrity algorithms, such as AES-256 and SHA-256 or stronger",
+          "ja": "接続には AES-256・SHA-256 以上の強い暗号・整合性アルゴリズムを使う。"
+        },
+        {
+          "id": "f-az-s2s-17",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-bgp-overview",
+          "anchor": "If one of the tunnels is disconnected, the corresponding routes will be withdrawn via BGP, and the traffic automatically shifts to the remaining tunnels.",
+          "ja": "BGP を使うとトンネル断時に経路が撤回され、通信は残りのトンネルへ自動で移る。"
+        },
+        {
+          "id": "f-az-s2s-18",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-peering-gateway-transit",
+          "anchor": "gateway transit allows spoke virtual networks to share the VPN gateway in the hub, instead of deploying VPN gateways in every spoke virtual network",
+          "ja": "ゲートウェイ転送によりスポークはハブの VPN ゲートウェイを共有できる。"
+        },
+        {
+          "id": "f-az-s2s-19",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-hybrid-portal",
+          "anchor": "Configure a UDR on the hub gateway subnet that points to the firewall IP address as the next hop to the spoke networks.",
+          "ja": "ハブの GatewaySubnet に、スポーク宛ての次ホップを Firewall の IP にする UDR を設定する。"
+        },
+        {
+          "id": "f-az-s2s-20",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Deploy Azure Firewall alongside VPN Gateway to provide centralized network-layer protection for traffic moving between subnets, virtual networks, and on-premises networks.",
+          "ja": "VPN Gateway と併せて Azure Firewall を置き、サブネット・VNet・オンプレ間の通信を集中保護する。"
+        },
+        {
+          "id": "f-az-s2s-21",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-site-to-site-tunneling",
+          "anchor": "all Internet-bound traffic back to your on-premises location via S2S VPN tunnel for inspection and auditing",
+          "ja": "強制トンネリングはインターネット向け通信をすべて S2S トンネルでオンプレへ戻し、検査・監査する。"
+        },
+        {
+          "id": "f-az-s2s-22",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/troubleshoot-vpn-with-azure-diagnostics",
+          "anchor": "For policy based gateways, only GatewayDiagnosticLog and RouteDiagnosticLog are available.",
+          "ja": "ポリシーベースのゲートウェイでは GatewayDiagnosticLog と RouteDiagnosticLog だけが使える。"
+        },
+        {
+          "id": "f-az-s2s-23",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/monitor-vpn-gateway-reference",
+          "anchor": "Tunnel connect/disconnect events have a summarized reason for the state change if applicable",
+          "ja": "TunnelDiagnosticLog のトンネル接続/切断イベントには状態変化の理由の要約が付く。"
+        },
+        {
+          "id": "f-az-s2s-24",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/monitor-vpn-gateway",
+          "anchor": "Resource logs aren't collected and stored until you create a diagnostic setting and route the logs to one or more locations.",
+          "ja": "リソース ログは診断設定を作って送信先を指定するまで収集・保存されない。"
+        },
+        {
+          "id": "f-az-s2s-25",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Restrict access to Log Analytics workspaces, storage accounts, or event hubs that receive VPN Gateway diagnostic logs",
+          "ja": "VPN Gateway の診断ログを受け取るワークスペース等へのアクセスを制限する。"
+        },
+        {
+          "id": "f-az-s2s-26",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about",
+          "anchor": "A virtual hub is a Microsoft-managed virtual network.",
+          "ja": "Virtual WAN の仮想ハブは Microsoft が管理する仮想ネットワークである。"
+        },
+        {
+          "id": "f-az-s2s-27",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies",
+          "anchor": "Virtual WAN Hub routing intent allows you to set up simple and declarative routing policies to send traffic to bump-in-the-wire security solutions like Azure Firewall",
+          "ja": "Virtual WAN ハブのルーティング インテントで、通信を Azure Firewall などへ送るポリシーを宣言的に設定できる。"
+        },
+        {
+          "id": "f-az-s2s-28",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Use Azure role-based access control (Azure RBAC) to grant administrators only the permissions required to manage VPN Gateway resources.",
+          "ja": "Azure RBAC で管理者に必要最小限の権限だけを与える。"
+        },
+        {
+          "id": "f-az-s2s-29",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/monitor-vpn-gateway",
+          "anchor": "Azure Monitor collects platform metrics automatically. No configuration is required.",
+          "ja": "プラットフォーム メトリクスは設定なしで自動収集される。"
+        },
+        {
+          "id": "f-az-s2s-30",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/monitor-vpn-gateway",
+          "anchor": "Activity log events are automatically generated and collected in a separate store for viewing in the Azure portal.",
+          "ja": "アクティビティ ログは自動で生成・収集され、ポータルで閲覧できる。"
+        }
+      ]
+    },
+    {
+      "id": "azure-expressroute",
+      "cloud": "Azure",
+      "name": "Azure ExpressRoute (専用線・プライベート ピアリング)",
+      "category": "専用線接続",
+      "summary": "拠点ネットワークを接続プロバイダーの閉域網 (または ExpressRoute Direct の物理ポート) 経由でピアリング ロケーションの Microsoft Enterprise Edge (MSEE) に接続し、プライベート ピアリングの eBGP で経路を交換して ExpressRoute ゲートウェイ配下の VNet へ到達する。インターネットを通らないが既定では暗号化されないため、機密通信は ExpressRoute 上の IPsec (VPN over ER)、MACsec (ER Direct のみ)、アプリ層 TLS で保護する。冗長化は 2 ロケーション 2 回線 (最大回復性) とゾーン冗長ゲートウェイで行う。",
+      "useCases": [
+        "データセンター・本社の基幹システムと Azure 上の業務システムを安定した帯域・遅延で接続する",
+        "大量データの移行・バックアップを閉域で行う",
+        "金融・公共など閉域接続が求められる業務 (機密データは IPsec/MACsec で追加暗号化)"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "単体端末向けの接続方式ではない。拠点 LAN 内の端末は onprem として扱う。"
+        },
+        {
+          "device": "mac",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "単体端末向けではない。拠点 LAN 内の端末は onprem と同じ経路。"
+        },
+        {
+          "device": "linux",
+          "support": "対象外",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "単体端末向けではない。拠点 LAN 内のサーバー/端末は onprem と同じ経路。"
+        },
+        {
+          "device": "ios",
+          "support": "対象外",
+          "client": "不要 (拠点 Wi-Fi 経由)",
+          "note": "拠点の社内 Wi-Fi にいる場合だけ拠点経由で到達する。社外のモバイル回線からは使えない。"
+        },
+        {
+          "device": "android",
+          "support": "対象外",
+          "client": "不要 (拠点 Wi-Fi 経由)",
+          "note": "iOS と同じ。"
+        },
+        {
+          "device": "browser",
+          "support": "対象外",
+          "client": "不要",
+          "note": "社外ブラウザから使う方式ではない。拠点内のシンクライアントは onprem と同じ経路。"
+        },
+        {
+          "device": "onprem",
+          "support": "可",
+          "client": "不要 (顧客エッジ ルーターが BGP で接続)",
+          "note": "端末設定は不要。顧客/プロバイダーのエッジ ルーターと 2 台の MSEE の間で冗長な BGP セッションを張る。",
+          "factRef": "f-az-er-02"
+        },
+        {
+          "device": "iot",
+          "support": "条件付き",
+          "client": "不要 (拠点 LAN 経由)",
+          "note": "拠点内のセンサー等は閉域で VNet に到達できる。IoT Hub を Private Link で VNet に置けば IoT 通信も閉域化できる (IoT Hub 方式を参照)。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "拠点の社内 LAN 端末",
+          "zone": "社内拠点",
+          "protocol": "社内 LAN (業務アプリの通信)",
+          "detail": "端末は意識しない。Azure 宛ての経路は拠点ルーターが BGP で学習している。",
+          "security": [
+            "拠点側ネットワーク分離"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "access",
+          "name": "顧客エッジ ルーター (CE) / VPN 機器",
+          "zone": "社内拠点",
+          "protocol": "eBGP (プライベート ピアリング、VLAN タグ)、任意で MD5 認証・BFD",
+          "detail": "プライベート ピアリングの BGP ピア。VPN over ER を使う場合はこの位置の VPN 機器が Azure VPN Gateway のプライベート IP へ IPsec トンネルを張る。MACsec は ER Direct の場合にこの機器と Microsoft エッジ間の物理リンクで有効化する。",
+          "security": [
+            "BGP MD5 認証",
+            "BFD",
+            "ExpressRoute 上の IPsec",
+            "MACsec (ER Direct)"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "access",
+          "name": "接続プロバイダー回線 (または ER Direct の物理ポート)",
+          "zone": "通信事業者網",
+          "protocol": "L2 (Ethernet) または L3 (IPVPN) の閉域回線",
+          "detail": "クラウド エクスチェンジ併設・ポイントツーポイント Ethernet・Any-to-any (IPVPN)・ExpressRoute Direct の 4 形態がある。公衆インターネットは通らないが、既定では暗号化されない。",
+          "security": [
+            "閉域網 (インターネット非経由)",
+            "暗号化は別途必要"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h4",
+          "kind": "edge",
+          "name": "ピアリング ロケーションの MSEE (Microsoft Enterprise Edge)",
+          "zone": "Microsoft 網",
+          "protocol": "eBGP (プライマリ/セカンダリの 2 セッション)",
+          "detail": "各回線は 2 台の MSEE への 2 本の接続で構成され、BGP セッションも 2 つ張る。回線は s-key (サービス キー) で識別されるが、s-key は秘密情報ではない。Microsoft ピアリングを使う場合はルート フィルターで受け取るサービス経路を限定する。",
+          "security": [
+            "冗長 BGP セッション",
+            "ルート フィルター (Microsoft ピアリング)",
+            "回線メトリクス監視"
+          ],
+          "logs": [
+            "PeeringRouteLog",
+            "ExpressRoute 回線メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "gateway",
+          "name": "ExpressRoute 仮想ネットワーク ゲートウェイ (ハブ VNet)",
+          "zone": "Azure",
+          "protocol": "経路交換 + データ転送 (FastPath 有効時はデータはゲートウェイを迂回)",
+          "detail": "GatewaySubnet に置く。ErGw1AZ/2AZ/3AZ などゾーン冗長 SKU を使う。FastPath を有効にするとデータ プレーンはゲートウェイを経由せず VM へ直接届くため、検査経路を確認してから使う。",
+          "security": [
+            "ゾーン冗長 SKU",
+            "GatewaySubnet 専用",
+            "FastPath の検査経路確認"
+          ],
+          "logs": [
+            "アクティビティ ログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "firewall",
+          "name": "Azure Firewall / NVA (ハブ VNet)",
+          "zone": "Azure",
+          "protocol": "業務通信 (TCP/UDP)",
+          "detail": "UDR でオンプレ⇔スポーク間の通信を Firewall に通し、許可/拒否とログを残す。VPN over ER の IPsec はゲートウェイで復号された後にここで検査する。",
+          "security": [
+            "Azure Firewall / NVA による検査"
+          ],
+          "logs": [
+            "Azure Firewall ルール ログ"
+          ]
+        },
+        {
+          "id": "h7",
+          "kind": "workload",
+          "name": "スポーク VNet の業務システム",
+          "zone": "Azure",
+          "protocol": "業務アプリのプロトコル (HTTPS など。機密データはアプリ層でも暗号化)",
+          "detail": "NSG で必要な送信元プレフィックスとポートだけ許可する。ExpressRoute は暗号化しないため、機密データは TLS などでエンドツーエンドに暗号化する。",
+          "security": [
+            "NSG による既定拒否",
+            "アプリ層 TLS"
+          ],
+          "logs": [
+            "VNet フロー ログ"
+          ]
+        },
+        {
+          "id": "h8",
+          "kind": "management",
+          "name": "Azure Monitor / Network Watcher (Connection Monitor) / Traffic Collector",
+          "zone": "Azure",
+          "protocol": "診断設定・監視エージェント",
+          "detail": "回線の BGP/ARP 可用性、経路テーブル、エンドツーエンドの損失/遅延、サンプル フローを監視し、Sentinel で相関する。",
+          "security": [
+            "アラート",
+            "エンドツーエンド監視"
+          ],
+          "logs": [
+            "Connection Monitor",
+            "ExpressRoute Traffic Collector フロー"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "暗号化",
+          "title": "ExpressRoute 上の IPsec (VPN over プライベート ピアリング)",
+          "detail": "VPN Gateway (Standard 公開 IP のもの) で [ゲートウェイのプライベート IP] を有効化し、接続で [Azure プライベート IP アドレスを使用] を有効化して、オンプレ VPN 機器からプライベート ピアリング経由で IPsec トンネルを張る。ExpressRoute と VPN で同じプレフィックスを広告すると IPsec を通らない直接経路が使われるため、VPN 側により具体的なプレフィックスを広告する。",
+          "level": "推奨",
+          "setting": "VPN ゲートウェイ構成: Gateway Private IPs = Enabled、接続: Use Azure Private IP Address = Enabled",
+          "threat": "事業者網・コロケーションでの盗聴・改ざん",
+          "factRef": "f-az-er-10"
+        },
+        {
+          "id": "c2",
+          "layer": "暗号化",
+          "title": "MACsec (ExpressRoute Direct のみ)",
+          "detail": "ER Direct の物理ポートで MACsec (GcmAes128/GcmAes256、40Gbps 以上は XPN 暗号も可) を有効化する。CAK/CKN は自前で用意し Key Vault に保存、鍵のローテーション時期は自分で決める。プロバイダー経由回線では使えない。",
+          "level": "任意",
+          "setting": "ExpressRoute ポートの各リンクの MacSecConfig (CknSecretIdentifier / CakSecretIdentifier / Cipher)",
+          "threat": "物理リンク (クロスコネクト) 上での盗聴",
+          "factRef": "f-az-er-06"
+        },
+        {
+          "id": "c3",
+          "layer": "暗号化",
+          "title": "アプリ層・エンドツーエンドの暗号化",
+          "detail": "ExpressRoute は既定で通信を暗号化しないため、機密データは TLS・IPsec・アプリケーション レベル暗号化で保護する。",
+          "level": "必須",
+          "setting": "業務アプリの HTTPS/TLS、DB 接続の暗号化",
+          "threat": "閉域網内での平文データの露出",
+          "factRef": "f-az-er-11"
+        },
+        {
+          "id": "c4",
+          "layer": "ID・認証",
+          "title": "BGP セッションの MD5 認証",
+          "detail": "BGP セッションの認証は必須ではないが、ルーティング方針で必要な場合はピアリング作成時に MD5 ハッシュ (共有キー) を設定し、CE 側と一致させる。",
+          "level": "推奨",
+          "setting": "ピアリングの Shared key (az network express-route peering create --shared-key)",
+          "threat": "BGP セッションのなりすまし・不正な経路注入",
+          "factRef": "f-az-er-12"
+        },
+        {
+          "id": "c5",
+          "layer": "ネットワーク",
+          "title": "ルート フィルターとピアリング ドメインの分離",
+          "detail": "Microsoft ピアリングはルート フィルターを関連付けるまで経路を広告しない (2017-08-01 以降の回線)。フィルターは BGP コミュニティ値の許可リストで、必要なサービスだけを受け取る。プライベート ピアリングはコア網に、Microsoft ピアリングは DMZ など管理された境界に接続する。",
+          "level": "推奨",
+          "setting": "ルート フィルター (BGP コミュニティの Allow ルール) を Microsoft ピアリングに関連付け",
+          "threat": "不要な経路の受信によるルート表肥大・意図しない到達経路",
+          "factRef": "f-az-er-14"
+        },
+        {
+          "id": "c6",
+          "layer": "ネットワーク",
+          "title": "最大回復性: 2 ロケーション × 2 回線",
+          "detail": "異なるピアリング ロケーションに 2 回線を用意し、同じオンプレ経路を両方で広告する。単一ロケーション内の冗長だけでは拠点障害を防げない。ExpressRoute Metro (高回復性) も選択肢。",
+          "level": "推奨",
+          "setting": "回線を別ロケーションで 2 本作成し同じゲートウェイへ接続",
+          "threat": "ピアリング ロケーション障害による全断",
+          "factRef": "f-az-er-03"
+        },
+        {
+          "id": "c7",
+          "layer": "ネットワーク",
+          "title": "ゾーン冗長 ExpressRoute ゲートウェイ",
+          "detail": "ErGw1AZ・ErGw2AZ・ErGw3AZ など AZ 対応 SKU を使う。既存の非 AZ ゲートウェイは移行機能で AZ SKU へ移す。",
+          "level": "推奨",
+          "setting": "ゲートウェイ SKU = ErGw1AZ 以上 (または ErGwScale)",
+          "threat": "ゾーン障害によるゲートウェイ停止",
+          "factRef": "f-az-er-18"
+        },
+        {
+          "id": "c8",
+          "layer": "ネットワーク",
+          "title": "GatewaySubnet を専用にする",
+          "detail": "GatewaySubnet にはゲートウェイ以外を置かない。NSG や 0.0.0.0/0 の UDR は非対応 (ゲートウェイ作成がブロックされる構成もある)。ワークロード サブネットを別に守る。",
+          "level": "必須",
+          "setting": "GatewaySubnet (/27 以上、16 回線接続なら /26 以上)",
+          "threat": "ゲートウェイの管理通信阻害による停止",
+          "factRef": "f-az-er-17"
+        },
+        {
+          "id": "c9",
+          "layer": "アクセス制御",
+          "title": "Azure Firewall / NVA と NSG で検査・制限",
+          "detail": "オンプレと Azure ワークロード間の通信を Azure Firewall か承認済み NVA で検査し、ワークロード サブネットには NSG で必要なポート・送信元だけを許可する。",
+          "level": "推奨",
+          "setting": "ハブの Azure Firewall、UDR、スポーク NSG",
+          "threat": "拠点側侵害からの横展開",
+          "factRef": "f-az-er-28"
+        },
+        {
+          "id": "c10",
+          "layer": "ネットワーク",
+          "title": "FastPath は検査経路を確認してから有効化",
+          "detail": "FastPath はデータをゲートウェイ経由にしないため性能は上がるが、UDR・ピアリング・Private Link の対応が回線種別 (Direct/プロバイダー) で異なる。Firewall を経由させる設計が崩れないことを確認してから有効にする。",
+          "level": "推奨",
+          "setting": "接続の FastPath (az network vpn-connection create --express-route-gateway-bypass)",
+          "threat": "検査点の迂回",
+          "factRef": "f-az-er-21"
+        },
+        {
+          "id": "c11",
+          "layer": "アクセス制御",
+          "title": "管理面の保護 (条件付きアクセス・最小権限・PIM)",
+          "detail": "ExpressRoute はデータ プレーンの ID 認証を持たないため、回線・ピアリング・ゲートウェイ・経路・MACsec 鍵を変更できる ID に MFA と準拠デバイスを要求する条件付きアクセス、最小権限ロール、PIM による時限付与を適用する。",
+          "level": "推奨",
+          "setting": "Microsoft Entra 条件付きアクセス、Azure RBAC、Privileged Identity Management",
+          "threat": "管理者アカウント侵害による経路改変・回線削除",
+          "factRef": "f-az-er-29"
+        },
+        {
+          "id": "c12",
+          "layer": "運用・鍵管理",
+          "title": "MACsec 鍵を Key Vault で管理 (プライベート エンドポイント不可)",
+          "detail": "CAK/CKN を Key Vault に保存し、取得権限をユーザー割り当てマネージド ID に限定する。ExpressRoute 管理プレーンが取得するため、その Key Vault はプライベート エンドポイントの背後に置かない (信頼された Microsoft サービスとしてファイアウォールは通せる)。",
+          "level": "必須",
+          "setting": "Key Vault のアクセス ポリシー (secrets get)、ExpressRoute ポートの identity",
+          "threat": "MACsec 鍵の漏えい、鍵取得不能による接続断",
+          "factRef": "f-az-er-27"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "診断設定と回線アラート",
+          "detail": "回線の PeeringRouteLog を診断設定で収集し、ARP 可用性・BGP 可用性・ライン プロトコル・スループット・パケット破棄などにアラートを設定する。",
+          "level": "推奨",
+          "setting": "回線の [診断設定]、Azure Monitor メトリック アラート",
+          "threat": "経路異常・回線断の検知遅れ",
+          "factRef": "f-az-er-30"
+        },
+        {
+          "id": "c14",
+          "layer": "監視・ログ",
+          "title": "Connection Monitor によるエンドツーエンド監視",
+          "detail": "オンプレと Azure の両側にエージェントを置き、損失・遅延と経路をテストする。冗長パスも含めて監視する。",
+          "level": "推奨",
+          "setting": "Network Watcher > Connection monitor",
+          "threat": "部分的な品質劣化・片系断の見逃し",
+          "factRef": "f-az-er-24"
+        },
+        {
+          "id": "c15",
+          "layer": "運用・鍵管理",
+          "title": "BFD で障害検知を高速化",
+          "detail": "Microsoft 側は新規ピアリングで BFD が既定有効。顧客/プロバイダー エッジ ルーター側でも BFD を設定する。",
+          "level": "推奨",
+          "setting": "CE ルーターの BFD 設定",
+          "threat": "リンク障害時の切替え遅延",
+          "factRef": "f-az-er-26"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "PeeringRouteLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "ExpressRoute 回線の BGP ルート テーブル (学習した経路)。",
+          "answers": [
+            "想定外のプレフィックスを学習していないか",
+            "経路が撤回された時期"
+          ],
+          "enable": "ExpressRoute 回線の [診断設定] でカテゴリ PeeringRouteLog を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。BGP ルート テーブルのログは 24 時間ごとの更新で、Log Analytics への反映に最大 24 時間かかることがある。",
+          "factRef": "f-az-er-23"
+        },
+        {
+          "id": "l2",
+          "name": "ExpressRoute 回線メトリクス",
+          "service": "Azure Monitor メトリクス",
+          "hop": "h4",
+          "records": "ArpAvailability・BgpAvailability (MSEE から全ピアへ)、ビット/秒、ライン プロトコルなど。",
+          "answers": [
+            "プライマリ/セカンダリのどちらの BGP・ARP が落ちたか",
+            "帯域の逼迫"
+          ],
+          "enable": "自動収集。ログと合わせて分析する場合は診断設定でエクスポートする。",
+          "defaultOn": true,
+          "retention": "Azure Monitor メトリクスの保持期間に従う (値は今回確認していない)。",
+          "factRef": "f-az-er-30"
+        },
+        {
+          "id": "l3",
+          "name": "Connection Monitor",
+          "service": "Network Watcher / Log Analytics",
+          "hop": "h8",
+          "records": "オンプレと Azure のエージェント間の損失・遅延・経路 (TCP ハンドシェイクによる測定)。",
+          "answers": [
+            "どの区間で遅延/損失が起きているか",
+            "冗長パスが生きているか"
+          ],
+          "enable": "Log Analytics ワークスペースを作り、オンプレ/Azure の監視エージェントを導入して Connection monitor を作成する。",
+          "defaultOn": false,
+          "retention": "ワークスペースの保持設定に従う。",
+          "factRef": "f-az-er-24"
+        },
+        {
+          "id": "l4",
+          "name": "ExpressRoute Traffic Collector フロー",
+          "service": "Log Analytics / Event Hubs / ストレージ / SIEM",
+          "hop": "h4",
+          "records": "プライベート/Microsoft ピアリングのサンプル フロー レコード。",
+          "answers": [
+            "どの拠点アドレスがどの Azure 宛てにどれだけ通信したか",
+            "想定外の通信相手がいないか"
+          ],
+          "enable": "ExpressRoute Traffic Collector を作成し回線に関連付けて、出力先を指定する。",
+          "defaultOn": false,
+          "retention": "出力先の保持設定に従う。",
+          "factRef": "f-az-er-25"
+        },
+        {
+          "id": "l5",
+          "name": "Azure Firewall ルール ログ",
+          "service": "Log Analytics (AZFWNetworkRule など)",
+          "hop": "h6",
+          "records": "ルール一致ごとのパケット情報と一致ルール。",
+          "answers": [
+            "オンプレ⇔スポーク間の許可/拒否の記録"
+          ],
+          "enable": "Firewall の [診断設定] でリソース固有テーブルを有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-er-28"
+        },
+        {
+          "id": "l6",
+          "name": "VNet フロー ログ",
+          "service": "Network Watcher (ストレージ / Traffic Analytics)",
+          "hop": "h7",
+          "records": "許可/拒否された IP フロー、暗号化状態、通信パターン。",
+          "answers": [
+            "ExpressRoute 経由でワークロードに届いたフローの詳細"
+          ],
+          "enable": "Network Watcher で対象 VNet のフロー ログを有効化する。",
+          "defaultOn": false,
+          "retention": "ストレージ側の設定に従う (今回は既定値を確認していない)。",
+          "factRef": "f-az-er-25"
+        },
+        {
+          "id": "l7",
+          "name": "アクティビティ ログ",
+          "service": "Azure アクティビティ ログ",
+          "hop": "h5",
+          "records": "回線・ピアリング・ゲートウェイ・接続・承認の作成/更新/削除と実行者。",
+          "answers": [
+            "誰がピアリングや承認キーを変更したか"
+          ],
+          "enable": "自動記録。長期保管は Log Analytics へ転送する。",
+          "defaultOn": true,
+          "retention": "既定の保持日数は今回確認していない。",
+          "factRef": "f-az-er-16"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "ExpressRoute 回線を作成する",
+          "detail": "プロバイダー・ピアリング ロケーション・帯域・SKU を指定して回線を作る。最大回復性では別ロケーションにもう 1 回線作る。",
+          "console": "ExpressRoute 回線 > 作成 (回復性: 最大回復性 / 標準回復性)",
+          "cli": "az network express-route create --name ER-Tokyo --resource-group rg-er --location japaneast --bandwidth 1000 --peering-location \"<ピアリングロケーション>\" --provider \"<接続プロバイダー>\" --sku-family MeteredData --sku-tier Standard",
+          "security": "冗長化方針 (2 ロケーション) を回線作成時に決める。",
+          "factRef": "f-az-er-03"
+        },
+        {
+          "no": 2,
+          "title": "サービス キーをプロバイダーへ渡しプロビジョニングを依頼する",
+          "detail": "回線の s-key をプロバイダーへ伝えて回線をプロビジョニングしてもらう。",
+          "console": "ExpressRoute 回線 > 概要 (サービス キー)",
+          "cli": "az network express-route show --resource-group rg-er --name ER-Tokyo --query serviceKey",
+          "security": "s-key は秘密情報ではないが、回線の識別に使うため相手先を確認して伝える。",
+          "factRef": "f-az-er-04"
+        },
+        {
+          "no": 3,
+          "title": "プライベート ピアリングを MD5 付きで構成する",
+          "detail": "ピア ASN、プライマリ/セカンダリの /30、VLAN ID を指定し、必要なら MD5 共有キーを設定する。",
+          "console": "ExpressRoute 回線 > ピアリング > Azure プライベート (共有キー)",
+          "cli": "az network express-route peering create --circuit-name ER-Tokyo --resource-group rg-er --peering-type AzurePrivatePeering --peer-asn <OnpremASN> --primary-peer-subnet 10.0.0.0/30 --secondary-peer-subnet 10.0.0.4/30 --vlan-id 200 --shared-key \"<MD5キー>\"",
+          "security": "MD5 キーは CE ルーターと一致させ、管理を限定する。",
+          "factRef": "f-az-er-12"
+        },
+        {
+          "no": 4,
+          "title": "ゾーン冗長の ExpressRoute ゲートウェイを作る",
+          "detail": "ハブ VNet の GatewaySubnet (/27 以上) に ErGw1AZ 以上のゲートウェイを作る。Resiliency Guard (プレビュー) を使う場合は回復性モデル (MultiHomed/SingleHomed) を選ぶ。",
+          "console": "仮想ネットワーク ゲートウェイ > 作成 (ゲートウェイの種類: ExpressRoute、SKU: ErGw1AZ)",
+          "cli": "az network vnet-gateway create --name HubErGW --resource-group rg-hub --vnet HubVNet --gateway-type ExpressRoute --sku ErGw1AZ --public-ip-addresses HubErGWpip",
+          "security": "GatewaySubnet に NSG を付けない・ほかのリソースを置かない。",
+          "factRef": "f-az-er-17"
+        },
+        {
+          "no": 5,
+          "title": "回線と VNet ゲートウェイを接続する",
+          "detail": "ゲートウェイを回線へ接続する。別サブスクリプションの場合は回線所有者が承認キーを発行し、利用者が引き換える (1 承認 = 1 接続)。",
+          "console": "仮想ネットワーク ゲートウェイ > 接続 > 追加 (種類: ExpressRoute)",
+          "cli": "az network vpn-connection create --name ER-to-Hub --resource-group rg-hub --vnet-gateway1 HubErGW --express-route-circuit2 <ER-TokyoのリソースID> && az network express-route auth create --circuit-name ER-Tokyo --resource-group rg-er --name SpokeSubAuth",
+          "security": "不要になった承認は取り消す (取り消すとその接続は削除される)。",
+          "factRef": "f-az-er-15"
+        },
+        {
+          "no": 6,
+          "title": "(機密通信) ExpressRoute 上に IPsec トンネルを張る",
+          "detail": "Standard 公開 IP の VPN Gateway を同じハブに作り、ゲートウェイのプライベート IP を有効化、接続で Azure プライベート IP を使うよう設定し、オンプレ VPN 機器からそのプライベート IP へ S2S を張る。VPN 側でより具体的なプレフィックスを広告する。",
+          "console": "VPN ゲートウェイ > 構成 > ゲートウェイのプライベート IP: 有効 / 接続 > 構成 > Azure プライベート IP アドレスを使用: 有効",
+          "cli": "$gw = Get-AzVirtualNetworkGateway -Name HubVpnGW -ResourceGroup rg-hub; Set-AzVirtualNetworkGateway -VirtualNetworkGateway $gw -EnablePrivateIpAddress $true",
+          "security": "同じプレフィックスを ER と VPN で広告すると暗号化されない ER 直接経路が使われる。",
+          "factRef": "f-az-er-09"
+        },
+        {
+          "no": 7,
+          "title": "(ER Direct のみ) MACsec を有効化する",
+          "detail": "Key Vault に CAK/CKN を保存し、ユーザー割り当てマネージド ID に secrets get 権限を与え、ポートの両リンクに MACsec 設定と ID を割り当てる。鍵変更は非アトミックなので片リンクずつメンテナンス時間に行う。",
+          "console": "(ポータル手順は今回確認していない。PowerShell で設定)",
+          "cli": "$erDirect = Get-AzExpressRoutePort -ResourceGroupName rg-er -Name ErDirectPort; $erDirect.Links[0].MacSecConfig.CknSecretIdentifier = $MacSecCKNSecret.Id; $erDirect.Links[0].MacSecConfig.CakSecretIdentifier = $MacSecCAKSecret.Id; $erDirect.Links[0].MacSecConfig.Cipher = \"GcmAes256\"; $erDirect.identity = $erIdentity; Set-AzExpressRoutePort -ExpressRoutePort $erDirect",
+          "security": "Key Vault をプライベート エンドポイントの背後に置かない。キー不一致時は平文にフォールバックせず切断される。",
+          "factRef": "f-az-er-08"
+        },
+        {
+          "no": 8,
+          "title": "Azure Firewall 経由のルートを設定する",
+          "detail": "S2S 方式と同様に GatewaySubnet とスポークのルート テーブルで Firewall を次ホップにする。FastPath を使う場合は UDR の対応を確認する。",
+          "console": "ルート テーブル > ルート (次ホップ: 仮想アプライアンス) > サブネットに関連付け",
+          "cli": "az network route-table route create --route-table-name rt-gatewaysubnet --resource-group rg-hub --name to-spoke1 --address-prefix 10.2.0.0/16 --next-hop-type VirtualAppliance --next-hop-ip-address <FirewallのプライベートIP>",
+          "security": "FastPath 有効時はデータがゲートウェイを迂回するため、検査設計を再確認する。",
+          "factRef": "f-az-er-21"
+        },
+        {
+          "no": 9,
+          "title": "診断設定とアラートを設定する",
+          "detail": "回線の PeeringRouteLog とメトリクスを Log Analytics へ送り、BGP/ARP 可用性にアラートを設定する。",
+          "console": "ExpressRoute 回線 > 監視 > 診断設定 / アラート",
+          "cli": "az monitor diagnostic-settings create --name er-diag --resource <ER-TokyoのリソースID> --workspace <ワークスペースのリソースID> --logs '[{\"category\":\"PeeringRouteLog\",\"enabled\":true}]' --metrics '[{\"category\":\"AllMetrics\",\"enabled\":true}]'",
+          "security": "ログ保存先のアクセスを限定する (経路やトポロジーが分かるため)。",
+          "factRef": "f-az-er-16"
+        },
+        {
+          "no": 10,
+          "title": "Connection Monitor でエンドツーエンド監視を始める",
+          "detail": "オンプレ サーバーと Azure VM に監視エージェントを入れ、テスト グループを作る。",
+          "console": "Network Watcher > Connection monitor > 作成",
+          "cli": "",
+          "security": "エージェント通信用のポート開放は必要最小限にする。",
+          "factRef": "f-az-er-24"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "事業者網・クロスコネクトでの盗聴・改ざん",
+          "impact": "既定で暗号化されないため、業務データが平文で読まれる可能性がある。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c3"
+          ]
+        },
+        {
+          "threat": "BGP セッションのなりすまし・不正な経路注入",
+          "impact": "通信の迂回・ブラックホール化。",
+          "mitigations": [
+            "c4",
+            "c5",
+            "c13"
+          ]
+        },
+        {
+          "threat": "ピアリング ロケーション/ゲートウェイ ゾーンの障害",
+          "impact": "拠点から Azure の業務システムに届かなくなる。",
+          "mitigations": [
+            "c6",
+            "c7",
+            "c15",
+            "c14"
+          ]
+        },
+        {
+          "threat": "拠点側侵害からの横展開",
+          "impact": "閉域だからと無制限に許可したネットワークで被害が広がる。",
+          "mitigations": [
+            "c9",
+            "c8"
+          ]
+        },
+        {
+          "threat": "管理者アカウント侵害による回線・経路・承認の改変",
+          "impact": "接続の削除や経路の書き換え、証跡の隠蔽。",
+          "mitigations": [
+            "c11",
+            "c13"
+          ]
+        },
+        {
+          "threat": "MACsec 鍵の漏えい・誤更新",
+          "impact": "暗号の無力化、または鍵不一致による全断。",
+          "mitigations": [
+            "c12",
+            "c2"
+          ]
+        },
+        {
+          "threat": "FastPath による検査点の迂回",
+          "impact": "Firewall のログ・制御を通らない通信が発生する。",
+          "mitigations": [
+            "c10",
+            "c9"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "公衆インターネットを通らないため信頼性・速度・遅延は安定するが、閉域であることと暗号化されていることは別 (既定で暗号化なし)。",
+          "factRef": "f-az-er-01"
+        },
+        {
+          "text": "ExpressRoute の通信は既定で暗号化されない。",
+          "factRef": "f-az-er-05"
+        },
+        {
+          "text": "MACsec は ExpressRoute Direct だけで使え、プロバイダー経由回線では使えない。有効化すると全回線の制御/データ通信が暗号化され、一部だけ除外はできない。",
+          "factRef": "f-az-er-07"
+        },
+        {
+          "text": "MACsec のキー不一致時は接続が切れ、平文には戻らない。キー更新は機器側と Microsoft 側で非アトミックなのでメンテナンス時間を確保する。",
+          "factRef": "f-az-er-08"
+        },
+        {
+          "text": "プライベート ピアリングの受信プレフィックス上限は 4,000 (Premium で 10,000)、Microsoft ピアリングは 200。上限超過で回線とゲートウェイの接続が切れる。",
+          "factRef": "f-az-er-15"
+        },
+        {
+          "text": "ExpressRoute ゲートウェイの Basic SKU 公開 IP は 2025-09-30 に退役した。残っている場合は Standard へ移行する。",
+          "factRef": "f-az-er-19"
+        },
+        {
+          "text": "Resiliency Guard (回復性モデル) は ExpressRoute 仮想ネットワーク ゲートウェイ向けのパブリック プレビューで、Virtual WAN ゲートウェイは未対応。",
+          "factRef": "f-az-er-22"
+        },
+        {
+          "text": "FastPath は Ultra Performance / ErGw3AZ / 10 スケール ユニット以上の ErGwScale などが必要で、UDR・VNet ピアリング・Private Link 対応は ER Direct に限られる。",
+          "factRef": "f-az-er-20"
+        },
+        {
+          "text": "BGP ルート テーブルなどの診断ログは 24 時間ごとの更新。",
+          "factRef": "f-az-er-23"
+        },
+        {
+          "text": "ルート フィルターは Microsoft ピアリング向け。2017-08-01 以降に構成した Microsoft ピアリングはフィルターを付けるまで経路を受け取れない。",
+          "factRef": "f-az-er-13"
+        },
+        {
+          "text": "Virtual WAN を使う場合、ExpressRoute 回線は仮想ハブの ExpressRoute ゲートウェイに接続し、FastPath は ER Direct 回線で 5 スケール ユニット以上のゲートウェイなら既定で有効になる。",
+          "factRef": "f-az-er-20"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-az-er-01",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-introduction",
+          "anchor": "Because ExpressRoute connections don't go over the public internet, they offer more reliability, faster speeds",
+          "ja": "ExpressRoute は公衆インターネットを通らないため、信頼性・速度などで優れる。"
+        },
+        {
+          "id": "f-az-er-02",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-introduction",
+          "anchor": "Each ExpressRoute circuit consists of two connections to two Microsoft Enterprise edge routers (MSEEs) at an ExpressRoute Location",
+          "ja": "各回線はピアリング ロケーションの 2 台の MSEE への 2 本の接続で構成される。"
+        },
+        {
+          "id": "f-az-er-03",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-introduction",
+          "anchor": "For maximum resiliency, Microsoft recommends that you establish connection to two ExpressRoute circuits in two peering locations.",
+          "ja": "最大回復性のため、2 つのピアリング ロケーションで 2 回線に接続することを推奨する。"
+        },
+        {
+          "id": "f-az-er-04",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-circuit-peerings",
+          "anchor": "The s-key is the only information exchanged between Microsoft, the connectivity provider, and you.",
+          "ja": "s-key (サービス キー) は Microsoft・プロバイダー・利用者の間で交換される唯一の情報である (秘密情報ではない)。"
+        },
+        {
+          "id": "f-az-er-05",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption",
+          "anchor": "By default, traffic over an ExpressRoute connection isn't encrypted.",
+          "ja": "ExpressRoute 接続の通信は既定で暗号化されない。"
+        },
+        {
+          "id": "f-az-er-06",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption",
+          "anchor": "MACsec is disabled on ExpressRoute Direct ports by default. You must bring your own MACsec key for encryption and store it in Azure Key Vault",
+          "ja": "MACsec は ER Direct ポートで既定無効。自前の鍵を Key Vault に保存して使う。"
+        },
+        {
+          "id": "f-az-er-07",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption",
+          "anchor": "MACsec encrypts all traffic on a physical link with a key owned by one entity (for example, the customer).",
+          "ja": "MACsec は物理リンク上の全通信を 1 者 (顧客) の鍵で暗号化するため、ER Direct でのみ使える。"
+        },
+        {
+          "id": "f-az-er-08",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption",
+          "anchor": "If MACsec is configured and a key mismatch occurs, you lose connectivity to Microsoft.",
+          "ja": "MACsec のキー不一致が起きると Microsoft への接続が失われる。"
+        },
+        {
+          "id": "f-az-er-09",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/site-to-site-vpn-private-peering",
+          "anchor": "You can configure a Site-to-Site VPN to a virtual network gateway over an ExpressRoute private peering using an RFC 1918 IP address.",
+          "ja": "ExpressRoute プライベート ピアリング上に RFC 1918 アドレスで S2S VPN を構成できる。"
+        },
+        {
+          "id": "f-az-er-10",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/site-to-site-vpn-private-peering",
+          "anchor": "If you advertise the same prefixes over both ExpressRoute and VPN connections, Azure will use the ExpressRoute path directly without VPN protection.",
+          "ja": "ER と VPN で同じプレフィックスを広告すると、Azure は VPN 保護なしの ER 直接経路を使う。"
+        },
+        {
+          "id": "f-az-er-11",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "ExpressRoute provides private connectivity but doesn't encrypt all traffic by default.",
+          "ja": "ExpressRoute はプライベート接続だが、既定で全通信を暗号化するわけではない。"
+        },
+        {
+          "id": "f-az-er-12",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing",
+          "anchor": "Authentication of BGP sessions isn't required. If necessary, you can configure an MD5 hash.",
+          "ja": "BGP セッションの認証は必須ではないが、必要なら MD5 ハッシュを設定できる。"
+        },
+        {
+          "id": "f-az-er-13",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/how-to-routefilter-portal",
+          "anchor": "No routes are advertised to your network until you associate a route filter.",
+          "ja": "Microsoft ピアリングではルート フィルターを関連付けるまで経路が広告されない。"
+        },
+        {
+          "id": "f-az-er-14",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Connect private peering to your core network and keep Microsoft peering traffic in a DMZ or other controlled perimeter",
+          "ja": "プライベート ピアリングはコア網に、Microsoft ピアリングは DMZ など管理された境界に置く。"
+        },
+        {
+          "id": "f-az-er-15",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs",
+          "anchor": "ExpressRoute accepts up to 4,000 prefixes for private peering and 200 prefixes for Microsoft peering.",
+          "ja": "受け付けるプレフィックスはプライベート ピアリング 4,000、Microsoft ピアリング 200 まで。"
+        },
+        {
+          "id": "f-az-er-16",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/monitor-expressroute",
+          "anchor": "Resource logs aren't collected and stored until you create a diagnostic setting and route them to one or more locations.",
+          "ja": "リソース ログは診断設定を作るまで収集・保存されない。"
+        },
+        {
+          "id": "f-az-er-17",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-virtual-network-gateways",
+          "anchor": "Never deploy anything else into the gateway subnet.",
+          "ja": "ゲートウェイ サブネットにはほかのものを一切置かない。"
+        },
+        {
+          "id": "f-az-er-18",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Use availability zone-enabled gateway SKUs such as ErGw1AZ, ErGw2AZ, or ErGw3AZ.",
+          "ja": "ErGw1AZ/2AZ/3AZ などの AZ 対応ゲートウェイ SKU を使う。"
+        },
+        {
+          "id": "f-az-er-19",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/gateway-migration",
+          "anchor": "On September 30, 2025, Basic SKU public IP addresses were retired.",
+          "ja": "Basic SKU 公開 IP は 2025-09-30 に退役した。"
+        },
+        {
+          "id": "f-az-er-20",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/about-fastpath",
+          "anchor": "When you enable FastPath, network traffic bypasses the gateway and goes directly to virtual machines in your virtual network",
+          "ja": "FastPath を有効にすると通信はゲートウェイを迂回して VM へ直接届く。"
+        },
+        {
+          "id": "f-az-er-21",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Enable FastPath only after you verify supported circuit types, gateway SKUs, virtual network peering behavior, user-defined route support, and Private Link limitations",
+          "ja": "FastPath は回線種別・SKU・ピアリング・UDR・Private Link の制約を確認してから有効化する。"
+        },
+        {
+          "id": "f-az-er-22",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/resiliency-model",
+          "anchor": "Resiliency Guard is available in public preview for ExpressRoute virtual network gateways.",
+          "ja": "Resiliency Guard は ExpressRoute 仮想ネットワーク ゲートウェイ向けにパブリック プレビュー中。"
+        },
+        {
+          "id": "f-az-er-23",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/monitor-expressroute",
+          "anchor": "Azure diagnostic logs, such as BGP route table logs, update every 24 hours.",
+          "ja": "BGP ルート テーブルなどの診断ログは 24 時間ごとに更新される。"
+        },
+        {
+          "id": "f-az-er-24",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/how-to-configure-connection-monitor",
+          "anchor": "Connection Monitor is a cloud-based network monitoring solution that tracks connectivity between Azure cloud deployments and on-premises locations",
+          "ja": "Connection Monitor は Azure とオンプレ拠点の間の接続性を追跡する監視機能。"
+        },
+        {
+          "id": "f-az-er-25",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Use ExpressRoute Traffic Collector to sample flows for private and Microsoft peering and export the records to Log Analytics",
+          "ja": "ExpressRoute Traffic Collector でピアリングのフローをサンプリングし Log Analytics などへ出力する。"
+        },
+        {
+          "id": "f-az-er-26",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "BFD is configured by default on the Microsoft side for newly created private and Microsoft peerings.",
+          "ja": "新規ピアリングでは Microsoft 側の BFD が既定で構成される。"
+        },
+        {
+          "id": "f-az-er-27",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "don't place that vault behind a private endpoint because the ExpressRoute management plane must retrieve the secrets",
+          "ja": "MACsec 鍵の Key Vault は、ExpressRoute 管理プレーンが取得するためプライベート エンドポイントの背後に置かない。"
+        },
+        {
+          "id": "f-az-er-28",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Use Azure Firewall or approved network virtual appliances to inspect traffic between on-premises networks and Azure workloads",
+          "ja": "オンプレと Azure ワークロード間の通信は Azure Firewall か承認済み NVA で検査する。"
+        },
+        {
+          "id": "f-az-er-29",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Apply a Conditional Access policy that requires multifactor authentication and compliant-device conditions for identities that can create, modify, or delete ExpressRoute circuits",
+          "ja": "回線を作成・変更・削除できる ID には MFA と準拠デバイスを要求する条件付きアクセスを適用する。"
+        },
+        {
+          "id": "f-az-er-30",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/secure-expressroute",
+          "anchor": "Configure Azure Monitor alerts for ARP availability, BGP availability, line protocol, gateway performance, throughput, packet drops",
+          "ja": "ARP 可用性・BGP 可用性・ライン プロトコル・スループット・パケット破棄などにアラートを設定する。"
+        }
+      ]
+    },
+    {
+      "id": "azure-p2s-vpn",
+      "cloud": "Azure",
+      "name": "Azure VPN Gateway ポイント対サイト VPN (P2S)",
+      "category": "リモートアクセス VPN",
+      "summary": "在宅・外出先の端末から、インターネット越しに VPN クライアントで Azure VPN Gateway (P2S) へ接続し、ハブ VNet とピアリング先の業務システムへ到達する。プロトコルは OpenVPN (TLS)・IKEv2・SSTP (2026-08-31 以降新規有効化不可) から選び、認証は証明書・Microsoft Entra ID・RADIUS を組み合わせられる。Entra ID 認証では条件付きアクセスと MFA を VPN にかけられるが、OpenVPN と Azure VPN Client (Windows / macOS) が必要。",
+      "useCases": [
+        "在宅勤務の社給 Windows/Mac から Azure 上の業務システムへ接続する (Entra ID + MFA)",
+        "少人数の委託先・保守要員に部門別アドレス プールで必要な VNet だけを使わせる",
+        "Linux や iOS の端末から証明書認証で接続する"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "可",
+          "client": "Azure VPN Client (Windows 11、OpenVPN / Entra ID・証明書)、OS 標準 VPN クライアント (IKEv2・SSTP)",
+          "note": "Azure VPN Client for Windows の公式サポートは Windows 11 (x64・x86・ARM64)。Entra ID 認証・条件付きアクセス・デバイス SSO が使える。Intune でプロファイル配布可。SSTP は廃止予定なので使わない。",
+          "factRef": "f-az-p2s-11"
+        },
+        {
+          "device": "mac",
+          "support": "可",
+          "client": "Azure VPN Client for macOS (OpenVPN / Entra ID・証明書)、OS 標準 VPN クライアント (IKEv2)",
+          "note": "macOS 13.0 以上 (OpenVPN・IKEv2)。Azure VPN Client for macOS はフランスと中国では提供されない。",
+          "factRef": "f-az-p2s-04"
+        },
+        {
+          "device": "linux",
+          "support": "条件付き",
+          "client": "OpenVPN クライアント (OpenVPN・証明書) または strongSwan (IKEv2・証明書/RADIUS)",
+          "note": "Azure VPN Client for Linux (プレビュー) は 2026-08-31 に退役した。代替の OpenVPN / strongSwan は Microsoft Entra ID 認証に対応しないため、Linux は証明書か RADIUS 認証になる。",
+          "factRef": "f-az-p2s-13"
+        },
+        {
+          "device": "ios",
+          "support": "条件付き",
+          "client": "OpenVPN クライアント (App Store、証明書認証)",
+          "note": "iOS 11.0 以上で OpenVPN プロトコルを使う。Azure VPN Client の iOS 版は公式ドキュメントで確認できず、Entra ID 認証は Windows/macOS のクライアントのみが対応と記載されている。",
+          "factRef": "f-az-p2s-15"
+        },
+        {
+          "device": "android",
+          "support": "条件付き",
+          "client": "OpenVPN クライアント (証明書認証)",
+          "note": "P2S 概要には OpenVPN で Android から接続できると記載がある。ただし FAQ の対応 OS 一覧と公式のクライアント設定手順には Android がなく、Entra ID 認証は使えない。",
+          "factRef": "f-az-p2s-02"
+        },
+        {
+          "device": "browser",
+          "support": "不可",
+          "client": "なし",
+          "note": "P2S は端末に VPN クライアントとプロファイルが必要で、ブラウザだけでは接続できない。BYOD/ブラウザのみの利用は別方式 (ZTNA・仮想デスクトップ等) を検討する。"
+        },
+        {
+          "device": "onprem",
+          "support": "対象外",
+          "client": "-",
+          "note": "拠点 LAN の端末は S2S/ExpressRoute を使う。なお S2S 接続中の拠点から P2S を使う場合、P2S クライアントの公開 IP は S2S の VPN 機器と異なる必要がある (IKEv2 は同一公開 IP から開始できない)。"
+        },
+        {
+          "device": "iot",
+          "support": "対象外",
+          "client": "-",
+          "note": "IoT 機器は IoT Hub 方式を使う。"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "社外の利用者端末 (VPN クライアント)",
+          "zone": "社外",
+          "protocol": "VPN クライアントが接続を開始",
+          "detail": "VPN クライアント プロファイル (ゲートウェイ設定・ルート・信頼する証明書) を取り込んだクライアントが接続する。既定はスプリット トンネルで、VNet 宛てだけが VPN に入る。",
+          "security": [
+            "サポート対象クライアントとプロファイル配布",
+            "クライアント証明書の保護"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット (自宅回線・公衆 Wi-Fi・モバイル)",
+          "zone": "インターネット",
+          "protocol": "OpenVPN: TLS 1.2/1.3 (TCP 443) / IKEv2: UDP 500・4500 + IP プロトコル 50 (ESP) / SSTP: TCP 443",
+          "detail": "OpenVPN と SSTP は TCP 443 を使うためファイアウォールを越えやすい。IKEv2 は UDP 500/4500 が塞がれていると接続できない。",
+          "security": [
+            "TLS / IPsec による暗号化"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "identity",
+          "name": "Microsoft Entra ID (または RADIUS / 証明書検証)",
+          "zone": "Microsoft 網",
+          "protocol": "OAuth 2.0 サインイン (Azure VPN Client)、RADIUS (S2S 経由でオンプレ NPS)",
+          "detail": "Entra ID 認証では Azure VPN Client がサインインし、条件付きアクセスと MFA が評価される。RADIUS ではゲートウェイが認証メッセージを中継するだけ。証明書認証ではゲートウェイがクライアント証明書をアップロード済みルートで検証する。",
+          "security": [
+            "Microsoft Entra ID 認証 (Microsoft 登録アプリ)",
+            "条件付きアクセスで MFA",
+            "証明書認証 + 失効リスト"
+          ],
+          "logs": [
+            "Microsoft Entra サインイン ログ"
+          ]
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "Azure VPN Gateway (P2S 構成、ハブ VNet)",
+          "zone": "Azure",
+          "protocol": "OpenVPN / IKEv2 / SSTP の終端",
+          "detail": "クライアント アドレス プールから端末に IP を払い出す。ユーザー グループ (ポリシー グループ) を使うと Entra グループや証明書 CN ごとに別のアドレス プールを割り当てられる。",
+          "security": [
+            "OpenVPN/IKEv2 への移行 (SSTP 廃止)",
+            "ユーザー グループ別アドレス プール",
+            "重複しないクライアント アドレス プール"
+          ],
+          "logs": [
+            "P2SDiagnosticLog",
+            "P2S 接続数メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "firewall",
+          "name": "Azure Firewall (ハブ VNet)",
+          "zone": "Azure",
+          "protocol": "業務通信 (TCP/UDP)",
+          "detail": "クライアント アドレス プール (部門別プール) を送信元にしたルールで、部門ごとに到達できるスポークとポートを制御する。",
+          "security": [
+            "送信元プール別の Firewall ルール"
+          ],
+          "logs": [
+            "Azure Firewall ルール ログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "hub",
+          "name": "VNet ピアリング (ゲートウェイ転送)",
+          "zone": "Azure",
+          "protocol": "VNet ピアリング",
+          "detail": "スポーク VNet はハブの VPN Gateway を共有する。トポロジー変更後は Windows のクライアント パッケージ再導入が必要な場合がある。",
+          "security": [
+            "ハブ＆スポーク分離"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h7",
+          "kind": "workload",
+          "name": "スポーク VNet の業務システム",
+          "zone": "Azure",
+          "protocol": "HTTPS など業務プロトコル",
+          "detail": "NSG でクライアント アドレス プールからの必要ポートだけを許可する。",
+          "security": [
+            "NSG による既定拒否"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h8",
+          "kind": "management",
+          "name": "Azure Monitor / Log Analytics / Microsoft Sentinel",
+          "zone": "Azure",
+          "protocol": "診断設定",
+          "detail": "P2SDiagnosticLog と Entra サインイン ログを同じワークスペースに集め、誰がいつどこから接続したかを相関する。",
+          "security": [
+            "ログ相関"
+          ],
+          "logs": [
+            "アクティビティ ログ"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "Microsoft Entra ID 認証 (Microsoft 登録アプリ ID)",
+          "detail": "P2S 構成でトンネルの種類を OpenVPN、認証を Microsoft Entra ID にし、Audience に Microsoft 登録の Azure VPN Client アプリ ID (c632b3df-fb67-4d84-bdcf-b95ad541b5c8)、Tenant に https://login.microsoftonline.com/<テナントID>、Issuer に https://sts.windows.net/<テナントID>/ を設定する。手動登録アプリより安全で、手動登録版は 2028-03-31 (パブリック クラウド) に退役する。",
+          "level": "推奨",
+          "setting": "ポイント対サイトの構成: 認証の種類 = Microsoft Entra ID (--vpn-auth-type AAD、--aad-tenant/--aad-issuer/--aad-audience)",
+          "threat": "パスワード漏えいによるなりすまし、手動登録アプリ退役による接続不能",
+          "factRef": "f-az-p2s-09"
+        },
+        {
+          "id": "c2",
+          "layer": "ID・認証",
+          "title": "条件付きアクセスで VPN に MFA を要求",
+          "detail": "Entra 管理センターで条件付きアクセス ポリシーを作り、対象ユーザー/グループ、対象アプリに Azure VPN Client アプリを選び、[多要素認証を要求] で許可する。ユーザー単位 MFA より、VPN だけに MFA をかけられる条件付きアクセスが推奨。",
+          "level": "必須",
+          "setting": "条件付きアクセス: クラウド アプリ = Azure VPN Client、許可 = 多要素認証を要求",
+          "threat": "フィッシング等で盗まれた資格情報による VPN 接続",
+          "factRef": "f-az-p2s-22"
+        },
+        {
+          "id": "c3",
+          "layer": "アクセス制御",
+          "title": "ユーザー割り当て必須で接続できる人を限定",
+          "detail": "エンタープライズ アプリケーションの Azure VPN で [ユーザーの割り当てが必要ですか?] を はい にし、割り当てたユーザー/グループだけがサインインできるようにする。ゲートウェイ単位で利用者を分ける場合はカスタム Audience アプリをゲートウェイごとに用意する。",
+          "level": "推奨",
+          "setting": "Enterprise applications > Azure VPN > Properties: User assignment required = Yes",
+          "threat": "テナント内の全ユーザーが VPN に接続できてしまう",
+          "factRef": "f-az-p2s-23"
+        },
+        {
+          "id": "c4",
+          "layer": "ID・認証",
+          "title": "証明書認証 (エンタープライズ PKI + 個別クライアント証明書 + 失効)",
+          "detail": "社内 PKI のルート CA 公開鍵 (最大 20 個) をゲートウェイにアップロードし、クライアント証明書は端末ごとに個別発行する。紛失時は拇印を失効リストに追加する。RSA ベースの X.509 のみ (IKEv2 の ECC 不可)。",
+          "level": "推奨",
+          "setting": "ルート証明書 (az network vnet-gateway root-cert create)、失効証明書 (az network vnet-gateway revoked-cert create)",
+          "threat": "端末紛失・証明書流出による不正接続",
+          "factRef": "f-az-p2s-19"
+        },
+        {
+          "id": "c5",
+          "layer": "ID・認証",
+          "title": "RADIUS (NPS) 連携は MFA 方式に注意",
+          "detail": "既存の AD/NPS や外部 ID 基盤を RADIUS で使える。ゲートウェイは認証メッセージを中継するだけで、オンプレの RADIUS へは S2S 接続で到達させる (ExpressRoute 経由不可)。VPN クライアント UI でコードを入力させるテキスト型 MFA は非対応。Basic SKU は RADIUS 非対応。",
+          "level": "任意",
+          "setting": "ポイント対サイトの構成: 認証の種類 = RADIUS (--radius-server、--radius-secret)",
+          "threat": "AD パスワードのみでの接続 (MFA なし)",
+          "factRef": "f-az-p2s-18"
+        },
+        {
+          "id": "c6",
+          "layer": "暗号化",
+          "title": "OpenVPN / IKEv2 を使い SSTP を廃止",
+          "detail": "SSTP は 2026-08-31 以降ゲートウェイで新たに有効化できず、2027-03-31 以降は既存ゲートウェイでも接続できなくなる。OpenVPN (TLS 1.2/1.3) か IKEv2 へ移行する。",
+          "level": "必須",
+          "setting": "ポイント対サイトの構成: トンネルの種類 = OpenVPN (SSL) / IKEv2",
+          "threat": "廃止プロトコルの継続利用による接続断・保守切れ",
+          "factRef": "f-az-p2s-28"
+        },
+        {
+          "id": "c7",
+          "layer": "アクセス制御",
+          "title": "ユーザー グループ別アドレス プール + Firewall/NSG",
+          "detail": "Entra グループ (AADGroupID)・証明書・RADIUS 属性ごとにポリシー グループを作り、部門別のアドレス プールを割り当てる。そのプールを送信元にした Firewall/NSG ルールで到達先を絞る。グループは最大 90、メンバー合計 390。",
+          "level": "推奨",
+          "setting": "virtualNetworkGatewayPolicyGroups (ポイント対サイトの構成 > ユーザー グループ)",
+          "threat": "VPN 利用者が部門外のシステムへ到達する",
+          "factRef": "f-az-p2s-24"
+        },
+        {
+          "id": "c8",
+          "layer": "ネットワーク",
+          "title": "クライアント アドレス プールを重複しない専用範囲に",
+          "detail": "接続元のオンプレや VNet と重ならないプライベート範囲を指定する (アクティブ/パッシブは /29 以上、アクティブ/アクティブは /28 以上の大きさ)。",
+          "level": "必須",
+          "setting": "ポイント対サイトの構成: アドレス プール (--address-prefixes)",
+          "threat": "アドレス重複による誤ルーティング・到達不能",
+          "factRef": "f-az-p2s-21"
+        },
+        {
+          "id": "c9",
+          "layer": "ネットワーク",
+          "title": "強制トンネリング (必要な場合)",
+          "detail": "カスタム ルート 0.0.0.0/1 と 128.0.0.0/1 をクライアントへ広告するか、Azure VPN Client のプロファイル XML に 0.0.0.0/0 を入れる。VPN Gateway はインターネット接続を提供しないため、別途 Azure 側にインターネット出口 (Firewall 等) を設計しないとインターネット通信が落ちる。",
+          "level": "任意",
+          "setting": "Set-AzVirtualNetworkGateway -CustomRoute 0.0.0.0/1 , 128.0.0.0/1",
+          "threat": "社外端末の無検査なインターネット通信からのマルウェア感染・情報流出",
+          "factRef": "f-az-p2s-26"
+        },
+        {
+          "id": "c10",
+          "layer": "端末",
+          "title": "サポート対象の OS・クライアントだけを許可し、プロファイルを管理配布",
+          "detail": "Azure VPN Client は Windows 11 と macOS 13 以上を対象にし、退役した Linux 版は使わない。Windows は Intune でプロファイルを配布し、Device SSO を使う場合はプロファイル XML の enabledevicesso を true にする。",
+          "level": "推奨",
+          "setting": "Intune カスタム プロファイル、winget install Microsoft.AzureVPNClient",
+          "threat": "サポート外・退役クライアントの脆弱性",
+          "factRef": "f-az-p2s-11"
+        },
+        {
+          "id": "c11",
+          "layer": "運用・鍵管理",
+          "title": "ゲートウェイ ルート証明書移行時のプロファイル再配布",
+          "detail": "Azure は P2S ゲートウェイのルート証明書を定期的に入れ替える。認証方式に関係なく全クライアントが影響を受けるため、移行期限までに新しいプロファイルを生成・配布する。P2S 構成を変えたときも同様。",
+          "level": "必須",
+          "setting": "VPN クライアント プロファイルの再生成・配布",
+          "threat": "期限後に全員が接続できなくなる",
+          "factRef": "f-az-p2s-31"
+        },
+        {
+          "id": "c12",
+          "layer": "監視・ログ",
+          "title": "P2SDiagnosticLog と Entra サインイン ログの収集・相関",
+          "detail": "ゲートウェイの診断設定で P2SDiagnosticLog を有効化し、Entra サインイン/監査ログと同じワークスペース (Sentinel) に集める。失敗サインイン・危険なサインイン・不審な接続元を調べる。",
+          "level": "必須",
+          "setting": "ゲートウェイの [診断設定] + Entra ID の [診断設定]",
+          "threat": "不正接続の検知遅れ、事後追跡不能",
+          "factRef": "f-az-p2s-32"
+        },
+        {
+          "id": "c13",
+          "layer": "アクセス制御",
+          "title": "Azure Firewall / NSG による到達先の制御",
+          "detail": "VPN に入れば VNet 全体に届くことを前提にせず、ハブ Firewall と NSG で既定拒否・必要ポートのみ許可にする。",
+          "level": "推奨",
+          "setting": "Firewall ネットワーク ルール、NSG 受信規則",
+          "threat": "侵害端末からの横展開",
+          "factRef": "f-az-p2s-24"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "P2SDiagnosticLog",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "P2S の制御メッセージとイベント (OperationName = P2SLogEvent)。適用された P2S 設定・IPsec ポリシー。OpenVPN + Entra ID の場合は接続要求・AAD 認証成功・接続成功とユーザー名 (一部伏字) と割当 IP。接続元情報は IKEv2 と OpenVPN のみ。",
+          "answers": [
+            "誰がいつ接続し、どの IP を割り当てられたか",
+            "認証は成功したか"
+          ],
+          "enable": "ゲートウェイの [診断設定] でカテゴリ P2SDiagnosticLog を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-p2s-30"
+        },
+        {
+          "id": "l2",
+          "name": "Microsoft Entra サインイン ログ",
+          "service": "Microsoft Entra ID (Log Analytics へ転送可)",
+          "hop": "h3",
+          "records": "Azure VPN Client アプリへのサインイン (ユーザー、日時、IP、条件付きアクセスの結果、MFA)。",
+          "answers": [
+            "失敗したサインインや危険なサインインはないか",
+            "条件付きアクセスが適用されたか"
+          ],
+          "enable": "Entra ID で自動記録される。長期保管と相関は Entra の診断設定で Log Analytics へ送る。",
+          "defaultOn": true,
+          "retention": "Entra 側の既定保持期間は今回確認していない。",
+          "factRef": "f-az-p2s-32"
+        },
+        {
+          "id": "l3",
+          "name": "P2S 接続数メトリクス",
+          "service": "Azure Monitor メトリクス",
+          "hop": "h4",
+          "records": "P2SConnectionCount (プロトコル・インスタンス別)。",
+          "answers": [
+            "同時接続数の推移・急増",
+            "SKU 上限に近づいていないか"
+          ],
+          "enable": "自動収集。アラートは Azure Monitor で設定する。",
+          "defaultOn": true,
+          "retention": "Azure Monitor メトリクスの保持期間に従う。",
+          "factRef": "f-az-p2s-30"
+        },
+        {
+          "id": "l4",
+          "name": "Azure Firewall ルール ログ",
+          "service": "Log Analytics (AZFWNetworkRule など)",
+          "hop": "h5",
+          "records": "クライアント アドレス プールを送信元とする通信の許可/拒否。",
+          "answers": [
+            "VPN 利用者がどのシステムにアクセスしたか"
+          ],
+          "enable": "Firewall の [診断設定] でリソース固有テーブルを有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-p2s-24"
+        },
+        {
+          "id": "l5",
+          "name": "アクティビティ ログ",
+          "service": "Azure アクティビティ ログ",
+          "hop": "h8",
+          "records": "P2S 構成 (認証方式・ルート証明書・失効リスト・アドレス プール) の変更操作と実行者。",
+          "answers": [
+            "誰が認証方式やルート証明書を変更したか"
+          ],
+          "enable": "自動記録。長期保管は Log Analytics へ転送する。",
+          "defaultOn": true,
+          "retention": "既定の保持日数は今回確認していない。",
+          "factRef": "f-az-p2s-32"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "AZ SKU の VPN Gateway を用意する",
+          "detail": "S2S と同じくハブ VNet の GatewaySubnet に VpnGw1AZ 以上・ルートベースで作る。Basic SKU は IKEv2/RADIUS 非対応のため使わない。アクティブ/アクティブで P2S を使う場合は 3 つ目の公開 IP が必要。",
+          "console": "仮想ネットワーク ゲートウェイ > 作成 (SKU: VpnGw2AZ)",
+          "cli": "az network vnet-gateway create --name HubVpnGW --resource-group rg-hub --vnet HubVNet --public-ip-addresses HubGWpip1 --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --no-wait",
+          "security": "Entra ID 認証は Basic SKU とポリシーベース VPN で使えない。",
+          "factRef": "f-az-p2s-08"
+        },
+        {
+          "no": 2,
+          "title": "P2S 構成 (アドレス プール・OpenVPN・Entra ID 認証) を設定する",
+          "detail": "重複しないアドレス プール、トンネルの種類 OpenVPN、認証 Microsoft Entra ID (Microsoft 登録 Audience) を設定する。証明書を併用する場合は IKEv2 も加えてルート証明書を登録する。",
+          "console": "仮想ネットワーク ゲートウェイ > ポイント対サイトの構成 > 今すぐ構成",
+          "cli": "az network vnet-gateway update --name HubVpnGW --resource-group rg-hub --address-prefixes 172.16.201.0/24 --client-protocol OpenVPN --vpn-auth-type AAD --aad-tenant https://login.microsoftonline.com/<テナントID> --aad-issuer https://sts.windows.net/<テナントID>/ --aad-audience c632b3df-fb67-4d84-bdcf-b95ad541b5c8",
+          "security": "1 つのゲートウェイは 1 つの Audience しか持てない。",
+          "factRef": "f-az-p2s-08"
+        },
+        {
+          "no": 3,
+          "title": "条件付きアクセスで MFA を必須にする",
+          "detail": "Entra 管理センター (条件付きアクセス管理者以上) でポリシーを作成し、VPN 利用者グループと Azure VPN Client アプリを対象に MFA を要求する。必要ならエンタープライズ アプリでユーザー割り当て必須にする。",
+          "console": "Microsoft Entra 管理センター > Protection > Conditional Access > New policy",
+          "cli": "",
+          "security": "ユーザー単位 MFA より条件付きアクセスが推奨。",
+          "factRef": "f-az-p2s-22"
+        },
+        {
+          "no": 4,
+          "title": "(証明書認証を併用する場合) ルート証明書を登録し、失効を運用する",
+          "detail": "社内 PKI のルート CA の公開鍵 (Base64) を登録し、紛失端末のクライアント証明書は拇印で失効させる。",
+          "console": "ポイント対サイトの構成 > ルート証明書 / 失効した証明書",
+          "cli": "az network vnet-gateway root-cert create --gateway-name HubVpnGW --resource-group rg-hub --name CorpRootCA --public-cert-data <ルート証明書の公開鍵Base64> && az network vnet-gateway revoked-cert create --gateway-name HubVpnGW --resource-group rg-hub --name lost-pc-001 --thumbprint <クライアント証明書の拇印>",
+          "security": "クライアント証明書は端末ごとに個別発行し、秘密鍵をエクスポート不可で配る。",
+          "factRef": "f-az-p2s-19"
+        },
+        {
+          "no": 5,
+          "title": "ユーザー グループ別アドレス プールを設定する",
+          "detail": "Entra グループのオブジェクト ID 等をメンバーに持つポリシー グループを JSON で定義し、ゲートウェイに追加する。既定グループと優先度を決める。",
+          "console": "仮想ネットワーク ゲートウェイ > ポイント対サイトの構成 > ユーザー グループ",
+          "cli": "az network vnet-gateway update --name HubVpnGW --resource-group rg-hub --add virtualNetworkGatewayPolicyGroups \"$policyGroupFinance\" --add virtualNetworkGatewayPolicyGroups \"$policyGroupEngineering\"",
+          "security": "プールごとに Firewall/NSG ルールを分ける。グループ名と既定設定は作成後に変更できない。",
+          "factRef": "f-az-p2s-25"
+        },
+        {
+          "no": 6,
+          "title": "SSTP を無効化し OpenVPN/IKEv2 だけにする",
+          "detail": "既存ゲートウェイで SSTP を使っている場合はトンネルの種類から外し、プロファイルを再配布する。",
+          "console": "ポイント対サイトの構成 > トンネルの種類",
+          "cli": "az network vnet-gateway update --name HubVpnGW --resource-group rg-hub --client-protocol OpenVPN IkeV2",
+          "security": "IKEv2 は UDP 500/4500 を使うため、利用者側ネットワークで塞がれていないか確認する。",
+          "factRef": "f-az-p2s-05"
+        },
+        {
+          "no": 7,
+          "title": "VPN クライアント プロファイルを生成する",
+          "detail": "プロファイル構成パッケージを生成・ダウンロードする。Entra ID 構成では AzureVPN フォルダの azurevpnconfig_aad.xml (または azurevpnconfig.xml) を使う。",
+          "console": "ポイント対サイトの構成 > VPN クライアントのダウンロード",
+          "cli": "az network vnet-gateway vpn-client generate --resource-group rg-hub --name HubVpnGW",
+          "security": "プロファイルは構成変更・ルート証明書移行のたびに作り直して配布する。",
+          "factRef": "f-az-p2s-31"
+        },
+        {
+          "no": 8,
+          "title": "Azure VPN Client を配布しプロファイルを取り込む",
+          "detail": "Windows は WinGet か Microsoft Store、macOS は App Store から導入し、プロファイルを Import する。Windows は Intune で配布できる。",
+          "console": "Azure VPN Client > + > Import",
+          "cli": "winget install Microsoft.AzureVPNClient --source winget",
+          "security": "サポート対象 OS (Windows 11 / macOS 13 以上) 以外に配らない。",
+          "factRef": "f-az-p2s-11"
+        },
+        {
+          "no": 9,
+          "title": "(必要な場合) 強制トンネリングを設定する",
+          "detail": "カスタム ルート 0.0.0.0/1 と 128.0.0.0/1 を広告する。インターネット向け通信の出口を Azure 側に用意しないと通信が破棄される。",
+          "console": "(PowerShell で設定)",
+          "cli": "$gw = Get-AzVirtualNetworkGateway -Name HubVpnGW -ResourceGroupName rg-hub; Set-AzVirtualNetworkGateway -VirtualNetworkGateway $gw -CustomRoute 0.0.0.0/1 , 128.0.0.0/1",
+          "security": "既定はスプリット トンネル。方針に合わせて選ぶ。",
+          "factRef": "f-az-p2s-27"
+        },
+        {
+          "no": 10,
+          "title": "P2SDiagnosticLog を収集する",
+          "detail": "ゲートウェイの診断設定で P2SDiagnosticLog (と Gateway/IKE) を Log Analytics に送り、Entra サインイン ログも同じワークスペースへ送る。",
+          "console": "仮想ネットワーク ゲートウェイ > 診断設定",
+          "cli": "az monitor diagnostic-settings create --name p2s-diag --resource <HubVpnGWのリソースID> --workspace <ワークスペースのリソースID> --logs '[{\"category\":\"P2SDiagnosticLog\",\"enabled\":true},{\"category\":\"GatewayDiagnosticLog\",\"enabled\":true},{\"category\":\"IKEDiagnosticLog\",\"enabled\":true}]'",
+          "security": "P2S ログのユーザー名は一部伏字、IP は先頭オクテットが 0 に置換されるため、Entra ログと突き合わせて特定する。",
+          "factRef": "f-az-p2s-30"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "フィッシング等で盗まれたパスワードによる VPN 接続",
+          "impact": "第三者が社内システムへ到達する。",
+          "mitigations": [
+            "c1",
+            "c2",
+            "c12"
+          ]
+        },
+        {
+          "threat": "端末紛失・クライアント証明書の持ち出し",
+          "impact": "証明書だけで接続できる端末が悪用される。",
+          "mitigations": [
+            "c4",
+            "c2",
+            "c12"
+          ]
+        },
+        {
+          "threat": "退職者・委託終了者の接続継続",
+          "impact": "不要になったアカウントや証明書で接続される。",
+          "mitigations": [
+            "c3",
+            "c4"
+          ]
+        },
+        {
+          "threat": "VPN 利用者の権限を超えたアクセス・横展開",
+          "impact": "部門外システムや管理ポートへ到達される。",
+          "mitigations": [
+            "c7",
+            "c13"
+          ]
+        },
+        {
+          "threat": "廃止予定のプロトコル・クライアントの継続利用",
+          "impact": "接続断、セキュリティ修正の停止。",
+          "mitigations": [
+            "c6",
+            "c10"
+          ]
+        },
+        {
+          "threat": "ゲートウェイ ルート証明書移行の見落とし",
+          "impact": "期限後に全利用者が接続できなくなる。",
+          "mitigations": [
+            "c11"
+          ]
+        },
+        {
+          "threat": "社外端末からの無検査なインターネット通信",
+          "impact": "マルウェア感染や情報流出を検知できない。",
+          "mitigations": [
+            "c9"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "Microsoft Entra ID 認証は OpenVPN 専用で、Azure VPN Client (Windows / macOS) が必要。",
+          "factRef": "f-az-p2s-08"
+        },
+        {
+          "text": "Azure VPN Client for Linux (プレビュー) は 2026-08-31 に退役し、パッケージも削除された。代替の OpenVPN / strongSwan は Entra ID 認証に非対応。",
+          "factRef": "f-az-p2s-14"
+        },
+        {
+          "text": "手動登録の Azure VPN Client (Entra ID 認証) はパブリック クラウドで 2028-03-31 に退役する。Microsoft 登録アプリへ移行する。",
+          "factRef": "f-az-p2s-10"
+        },
+        {
+          "text": "SSTP は 2026-08-31 以降新たに有効化できず、2027-03-31 以降は既存ゲートウェイでも SSTP 接続できない。",
+          "factRef": "f-az-p2s-29"
+        },
+        {
+          "text": "RADIUS で VPN クライアント UI にコード入力を求めるテキスト型 MFA は非対応。オンプレ RADIUS へは S2S 経由でのみ到達でき、ExpressRoute 経由は不可。",
+          "factRef": "f-az-p2s-17"
+        },
+        {
+          "text": "VPN Gateway はインターネット接続を提供しないため、強制トンネリング時はインターネット向け通信が破棄される (別途出口が必要)。",
+          "factRef": "f-az-p2s-27"
+        },
+        {
+          "text": "ユーザー グループは 1 ゲートウェイあたり最大 90、メンバー合計 390。Linux 版 Azure VPN Client はユーザー グループ非対応だった。",
+          "factRef": "f-az-p2s-25"
+        },
+        {
+          "text": "アクティブ/スタンバイのゲートウェイでは、メンテナンス/障害時に P2S 接続が切断され利用者の再接続が必要。",
+          "factRef": "f-az-p2s-20"
+        },
+        {
+          "text": "ゲートウェイのルート証明書移行は認証方式に関係なく全 P2S クライアントに影響する。",
+          "factRef": "f-az-p2s-31"
+        },
+        {
+          "text": "Azure VPN Client for macOS はフランスと中国では提供されない。",
+          "factRef": "f-az-p2s-12"
+        },
+        {
+          "text": "SSTP は Windows でのみ使える (かつ廃止予定)。",
+          "factRef": "f-az-p2s-03"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-az-p2s-02",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "Use OpenVPN to connect from Android, iOS (versions 11.0 and above), Windows, Linux, and Mac devices (macOS versions 13.0 and above).",
+          "ja": "OpenVPN は Android・iOS 11 以上・Windows・Linux・macOS 13 以上から使える。"
+        },
+        {
+          "id": "f-az-p2s-03",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "which TLS uses. SSTP is only supported on Windows devices.",
+          "ja": "SSTP は TLS (TCP 443) を使い、Windows でのみサポートされる。"
+        },
+        {
+          "id": "f-az-p2s-04",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "a standards-based IPsec VPN solution. Use IKEv2 VPN to connect from Mac devices (macOS versions 13.0 and above).",
+          "ja": "IKEv2 は標準ベースの IPsec VPN で、macOS 13 以上から接続できる。"
+        },
+        {
+          "id": "f-az-p2s-05",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq",
+          "anchor": "A standards-based IPsec VPN solution that uses outbound UDP ports 500 and 4500, along with IP protocol number 50.",
+          "ja": "IKEv2 VPN は送信 UDP 500/4500 と IP プロトコル 50 を使う。"
+        },
+        {
+          "id": "f-az-p2s-08",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "Microsoft Entra ID authentication is supported only for the OpenVPN protocol. To authenticate and connect, clients must use the Azure VPN Client.",
+          "ja": "Entra ID 認証は OpenVPN のみ対応で、Azure VPN Client が必要。"
+        },
+        {
+          "id": "f-az-p2s-09",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "This process is more secure than manually registering the Azure VPN Client",
+          "ja": "Microsoft 登録アプリ ID を使う方式は、Azure VPN Client を手動登録するより安全。"
+        },
+        {
+          "id": "f-az-p2s-10",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "Manually registered Azure VPN Clients used for Point-to-Site (P2S) connections with Microsoft Entra ID authentication will retire on March 31, 2028 in Azure Public Cloud",
+          "ja": "手動登録の Azure VPN Client (Entra ID 認証) はパブリック クラウドで 2028-03-31 に退役する。"
+        },
+        {
+          "id": "f-az-p2s-11",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about",
+          "anchor": "Supported Windows releases: Windows 11 on x64, x86, and ARM64 architectures.",
+          "ja": "Azure VPN Client for Windows のサポート対象は Windows 11 (x64・x86・ARM64)。"
+        },
+        {
+          "id": "f-az-p2s-12",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-entra-vpn-client",
+          "anchor": "The Azure VPN client for macOS isn't available in France and China due to local regulations and requirements.",
+          "ja": "Azure VPN Client for macOS はフランスと中国では提供されない。"
+        },
+        {
+          "id": "f-az-p2s-13",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/azure-vpn-client-linux-retirement",
+          "anchor": "the Microsoft-provided VPN client application used to establish Point-to-Site (P2S) connections from Linux devices to Azure VPN gateways, retired on August 31, 2026.",
+          "ja": "Linux 用の Azure VPN Client (プレビュー) は 2026-08-31 に退役した。"
+        },
+        {
+          "id": "f-az-p2s-14",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/azure-vpn-client-linux-retirement",
+          "anchor": "The OpenVPN and strongSwan open-source clients don't support Microsoft Entra ID (AAD) authentication with Azure VPN Gateway P2S connections.",
+          "ja": "代替の OpenVPN / strongSwan クライアントは P2S の Entra ID 認証に対応しない。"
+        },
+        {
+          "id": "f-az-p2s-15",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-vpn-client-certificate",
+          "anchor": "Only iOS 11.0 and above is supported with OpenVPN protocol.",
+          "ja": "OpenVPN プロトコルでサポートされるのは iOS 11.0 以上。"
+        },
+        {
+          "id": "f-az-p2s-17",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq",
+          "anchor": "You need a site-to-site VPN connection to the on-premises site, with the proper routes configured.",
+          "ja": "オンプレの RADIUS サーバーに到達するには、そのサイトへの S2S VPN 接続と適切な経路が必要。"
+        },
+        {
+          "id": "f-az-p2s-18",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-vpn-faq",
+          "anchor": "requires the user to enter a code or text in the VPN client UI, the authentication won't succeed and isn't a supported scenario",
+          "ja": "VPN クライアント UI でコード入力を要するテキスト型 MFA は認証に成功せず、非対応。"
+        },
+        {
+          "id": "f-az-p2s-19",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-certificate-gateway",
+          "anchor": "The certificate revocation list allows you to selectively deny P2S connectivity based on individual client certificates.",
+          "ja": "証明書失効リストで個々のクライアント証明書の P2S 接続を拒否できる。"
+        },
+        {
+          "id": "f-az-p2s-20",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-active-active-gateways",
+          "anchor": "P2S connections are disconnected. Users need to reconnect from the client machines.",
+          "ja": "アクティブ/スタンバイのフェールオーバー時、P2S 接続は切断され利用者が再接続する必要がある。"
+        },
+        {
+          "id": "f-az-p2s-21",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-certificate-gateway",
+          "anchor": "Use a private IP address range that doesn't overlap with the on-premises location that you connect from",
+          "ja": "クライアント アドレス プールには接続元のオンプレと重複しないプライベート範囲を使う。"
+        },
+        {
+          "id": "f-az-p2s-22",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/openvpn-azure-ad-mfa",
+          "anchor": "The recommended way to enable and use Microsoft Entra multifactor authentication is with Conditional Access policies.",
+          "ja": "Entra MFA は条件付きアクセス ポリシーで有効化するのが推奨。"
+        },
+        {
+          "id": "f-az-p2s-23",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/openvpn-azure-ad-mfa",
+          "anchor": "to Yes if you want to limit sign-in to only users that have permissions to the Azure VPN.",
+          "ja": "ユーザー割り当て必須を「はい」にすると、Azure VPN への権限を持つユーザーだけがサインインできる。"
+        },
+        {
+          "id": "f-az-p2s-24",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-user-groups-about",
+          "anchor": "You can configure P2S User VPNs to assign users IP addresses from specific address pools based on their identity or authentication credentials",
+          "ja": "ユーザーの ID や資格情報に応じて特定のアドレス プールから IP を割り当てられる。"
+        },
+        {
+          "id": "f-az-p2s-25",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-user-groups-about",
+          "anchor": "Maximum Groups: A single P2S VPN gateway can reference up to 90 groups.",
+          "ja": "1 つの P2S ゲートウェイが参照できるグループは最大 90。"
+        },
+        {
+          "id": "f-az-p2s-26",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-p2s-advertise-custom-routes",
+          "anchor": "You can direct all traffic to the VPN tunnel by advertising 0.0.0.0/1 and 128.0.0.0/1 as custom routes to the clients.",
+          "ja": "0.0.0.0/1 と 128.0.0.0/1 をカスタム ルートとして広告すると全通信を VPN に入れられる。"
+        },
+        {
+          "id": "f-az-p2s-27",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-p2s-advertise-custom-routes",
+          "anchor": "Internet connectivity is not provided through the VPN gateway. As a result, all traffic bound for the internet is dropped.",
+          "ja": "VPN ゲートウェイはインターネット接続を提供しないため、インターネット宛て通信は破棄される。"
+        },
+        {
+          "id": "f-az-p2s-28",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/ikev2-openvpn-from-sstp",
+          "anchor": "Effective Aug 31, 2026: Microsoft no longer supports enabling the SSTP protocol on VPN gateways.",
+          "ja": "2026-08-31 以降、VPN ゲートウェイで SSTP を有効化できなくなる。"
+        },
+        {
+          "id": "f-az-p2s-29",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/ikev2-openvpn-from-sstp",
+          "anchor": "Effective March 31, 2027: Existing SSTP-enabled gateways can no longer be used to establish SSTP connections.",
+          "ja": "2027-03-31 以降、既存の SSTP 有効ゲートウェイでも SSTP 接続できなくなる。"
+        },
+        {
+          "id": "f-az-p2s-30",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/troubleshoot-vpn-with-azure-diagnostics",
+          "anchor": "This table traces the activity for Point to Site (only IKEv2 and OpenVPN protocols).",
+          "ja": "P2SDiagnosticLog は P2S (IKEv2 と OpenVPN のみ) の活動を記録する。"
+        },
+        {
+          "id": "f-az-p2s-31",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about-gateway-certificate-migration",
+          "anchor": "This change affects all P2S clients, not just clients that use certificate authentication.",
+          "ja": "ゲートウェイ ルート証明書の移行は証明書認証に限らず全 P2S クライアントに影響する。"
+        },
+        {
+          "id": "f-az-p2s-32",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/secure-vpn-gateway",
+          "anchor": "Track Microsoft Entra sign-in and audit events for point-to-site VPN users when you use Microsoft Entra authentication.",
+          "ja": "Entra 認証を使う場合は P2S 利用者の Entra サインイン/監査イベントを追跡する。"
+        }
+      ]
+    },
+    {
+      "id": "azure-iot-hub",
+      "cloud": "Azure",
+      "name": "Azure IoT Hub (デバイス接続・メッセージ ルーティング)",
+      "category": "IoT",
+      "summary": "センサー等の IoT 端末がインターネット越しに Azure IoT Hub へ MQTT (8883)・MQTT over WebSockets (443)・AMQP (5671)・HTTPS (443) で TLS 接続し、デバイス単位の X.509 証明書または SAS トークンで認証する。初回は Device Provisioning Service (DPS) で登録先ハブと資格情報を自動割当てできる。受信したメッセージはメッセージ ルーティングで Event Hubs・Storage・Service Bus などへ送り、業務システムが処理する。IP フィルター・Private Link・最小 TLS 1.2・Defender for IoT・リソース ログで守る。",
+      "useCases": [
+        "工場・ビル設備のセンサー値を Azure に集め、業務システムで監視・分析する",
+        "拠点内のセンサーを VPN/ExpressRoute + Private Link で閉域接続する",
+        "遠隔地の多数の端末を DPS でゼロタッチ登録する"
+      ],
+      "devices": [
+        {
+          "device": "windows",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末の接続方式ではない。Windows を IoT デバイス/ゲートウェイとして使う場合は iot として扱う (デバイス SDK の対応 OS は今回確認していない)。"
+        },
+        {
+          "device": "mac",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末の接続方式ではない。"
+        },
+        {
+          "device": "linux",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末としては対象外。組込み Linux のセンサー/ゲートウェイは iot として扱う (Defender for IoT マイクロ エージェントは Linux と Eclipse ThreadX 向け)。"
+        },
+        {
+          "device": "ios",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末の接続方式ではない。"
+        },
+        {
+          "device": "android",
+          "support": "対象外",
+          "client": "-",
+          "note": "利用者端末の接続方式ではない。"
+        },
+        {
+          "device": "browser",
+          "support": "対象外",
+          "client": "-",
+          "note": "デバイス通信用。ブラウザからはルーティング先の業務システム (Web アプリ) を使う。"
+        },
+        {
+          "device": "onprem",
+          "support": "条件付き",
+          "client": "デバイス SDK + VPN Gateway/ExpressRoute",
+          "note": "拠点内の機器は S2S VPN か ExpressRoute プライベート ピアリングで VNet に入り、IoT Hub のプライベート エンドポイント経由で閉域接続できる。",
+          "factRef": "f-az-iot-23"
+        },
+        {
+          "device": "iot",
+          "support": "可",
+          "client": "Azure IoT デバイス SDK (MQTT / AMQP / HTTPS、各 WebSockets 版)",
+          "note": "1 MB 未満の RAM など資源が少ない機器は MQTT/HTTPS が現実的。ポート 8883/5671 が閉じた網では WebSockets (443) か HTTPS を使う。",
+          "factRef": "f-az-iot-01"
+        }
+      ],
+      "hops": [
+        {
+          "id": "h1",
+          "kind": "device",
+          "name": "IoT/センサー端末 (デバイス SDK)",
+          "zone": "社外",
+          "protocol": "デバイス SDK (MQTT / AMQP / HTTPS)",
+          "detail": "端末ごとに一意の資格情報 (X.509 証明書または対称キー) を HSM/TPM に保持する。IoT Hub のサーバー証明書を検証するためのルート CA (DigiCert Global Root G2 と Microsoft RSA Root CA 2017) を信頼させておく。",
+          "security": [
+            "デバイスごとの一意な資格情報",
+            "HSM/TPM による鍵保護",
+            "ルート CA の更新手段"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h2",
+          "kind": "internet",
+          "name": "インターネット (モバイル/固定回線)",
+          "zone": "インターネット",
+          "protocol": "MQTT 8883 / MQTT over WebSockets 443 / AMQP 5671 / AMQP over WebSockets 443 / HTTPS 443 (いずれも TLS 1.2 以上)",
+          "detail": "8883/5671 が閉じた網では WebSockets か HTTPS を使う。IoT Hub の IP アドレスは予告なく変わるため、端末側のファイアウォールは IP 固定で許可しない。",
+          "security": [
+            "TLS 1.2 以上 + 強い暗号スイート"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h3",
+          "kind": "identity",
+          "name": "Device Provisioning Service (DPS)",
+          "zone": "Azure",
+          "protocol": "HTTPS / AMQP / MQTT (各 WebSockets 版)",
+          "detail": "初回起動時に端末が DPS に資格情報を提示し、登録リストと照合されて割当て先 IoT Hub と登録情報を受け取る。以降は IoT Hub に直接接続し、DPS は再プロビジョニング時だけ関与する。",
+          "security": [
+            "X.509 / TPM 構成証明",
+            "登録グループの無効化 (失効)",
+            "DPS の IP フィルター・最小 TLS"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h4",
+          "kind": "gateway",
+          "name": "Azure IoT Hub (デバイス エンドポイント)",
+          "zone": "Azure",
+          "protocol": "MQTT / AMQP / HTTPS (相互 TLS または SAS トークン)",
+          "detail": "TLS ハンドシェイク後に X.509 (CA 署名または拇印) か SAS トークンで端末を認証する。IP フィルターで許可した送信元以外は 401 で拒否し、Private Link を使う場合はパブリック ネットワーク アクセスを無効化できる。",
+          "security": [
+            "X.509 CA 署名証明書認証",
+            "最小 TLS 1.2 強制",
+            "IP フィルター",
+            "Private Link + パブリック アクセス無効",
+            "Defender for IoT"
+          ],
+          "logs": [
+            "IoT Hub Connections ログ",
+            "IoT Hub DeviceIdentityOperations ログ",
+            "IoT Hub メトリクス"
+          ]
+        },
+        {
+          "id": "h5",
+          "kind": "hub",
+          "name": "メッセージ ルーティング (組込み/カスタム エンドポイント)",
+          "zone": "Azure",
+          "protocol": "IoT Hub → Event Hubs / Storage / Service Bus 等 (マネージド ID または接続文字列)",
+          "detail": "組込みエンドポイント messages/events (Event Hubs 互換) かカスタム エンドポイントへ、クエリ条件でメッセージ・イベントを振り分ける。宛先リソースがネットワーク制限されている場合は信頼された Microsoft サービスの例外とマネージド ID で接続する。",
+          "security": [
+            "マネージド ID によるエンドポイント接続",
+            "組込みエンドポイントへの IP フィルター適用"
+          ],
+          "logs": [
+            "IoT Hub Routes ログ"
+          ]
+        },
+        {
+          "id": "h6",
+          "kind": "workload",
+          "name": "業務システム (Event Hubs 等の受信アプリ / DB / ダッシュボード)",
+          "zone": "Azure",
+          "protocol": "Event Hubs (AMQP) / Blob / Service Bus を業務アプリが読む",
+          "detail": "サービス API (デバイス登録・ダイレクト メソッド等) は Microsoft Entra ID + Azure RBAC で呼び出し、共有アクセス ポリシーは可能なら無効化する (DPS 連携時は注意)。",
+          "security": [
+            "サービス API は Entra ID + RBAC",
+            "最小権限"
+          ],
+          "logs": []
+        },
+        {
+          "id": "h7",
+          "kind": "management",
+          "name": "Azure Monitor / Event Grid / Microsoft Defender for IoT",
+          "zone": "Azure",
+          "protocol": "診断設定・Event Grid サブスクリプション",
+          "detail": "リソース ログとメトリクスで接続失敗・不正接続試行を監視し、Event Grid の deviceConnected/deviceDisconnected で接続状態を追跡する。Defender for IoT が推奨事項とアラートを出す。",
+          "security": [
+            "リソース ログ収集",
+            "接続状態監視",
+            "Defender for IoT"
+          ],
+          "logs": [
+            "Event Grid デバイス接続イベント",
+            "Defender for IoT アラート",
+            "アクティビティ ログ"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "c1",
+          "layer": "ID・認証",
+          "title": "X.509 CA 署名証明書でデバイス認証",
+          "detail": "本番は CA 署名の X.509 を使い、ルート/中間 CA を IoT Hub に登録して所有証明 (proof of possession) を済ませる。デバイス ID は認証方式 x509_ca で作る。自己署名 CA は外部サービスに接続しない場合に限る。",
+          "level": "推奨",
+          "setting": "IoT Hub > 証明書 (検証済み CA)、デバイス ID の認証の種類 = X.509 CA 署名 (--am x509_ca)",
+          "threat": "共有鍵の漏えいによる多数デバイスのなりすまし",
+          "factRef": "f-az-iot-10"
+        },
+        {
+          "id": "c2",
+          "layer": "ID・認証",
+          "title": "デバイスごとに一意の資格情報",
+          "detail": "対称キーを使う場合もデバイス間で共有しない。1 台の鍵漏えいが全体に波及しないようにする。",
+          "level": "必須",
+          "setting": "デバイス ID ごとの主キー/副キー、または個別証明書",
+          "threat": "1 台の解析で全デバイスの資格情報が漏れる",
+          "factRef": "f-az-iot-15"
+        },
+        {
+          "id": "c3",
+          "layer": "端末",
+          "title": "HSM/TPM で秘密鍵を保護",
+          "detail": "秘密鍵を内部生成できるハードウェア セキュリティ モジュール (HSM) や TPM を持つ機器を選び、証明書・秘密鍵を取り出せないようにする。",
+          "level": "推奨",
+          "setting": "デバイス ハードウェア選定、DPS の X.509/TPM 構成証明",
+          "threat": "物理的に入手した機器からの鍵抽出・複製",
+          "factRef": "f-az-iot-12"
+        },
+        {
+          "id": "c4",
+          "layer": "ID・認証",
+          "title": "DPS でゼロタッチ登録し、失効手順を用意",
+          "detail": "登録グループ (中間/ルート CA 単位) で端末を自動登録する。侵害時は登録 (グループ) を無効化して再プロビジョニングを止め、IoT Hub 側の登録も別途無効化/削除する (登録の無効化だけでは IoT Hub の登録は消えない)。",
+          "level": "推奨",
+          "setting": "DPS 登録グループ (az iot dps enrollment-group create)、登録の無効化",
+          "threat": "盗難・侵害デバイスの再登録",
+          "factRef": "f-az-iot-19"
+        },
+        {
+          "id": "c5",
+          "layer": "暗号化",
+          "title": "最小 TLS 1.2 の強制",
+          "detail": "IoT Hub の minTlsVersion を 1.2 にして TLS 1.0/1.1 と弱い暗号スイートを拒否する。強制機能はパブリック クラウド リージョンのみ。DPS も最小 TLS を設定する。",
+          "level": "必須",
+          "setting": "IoT Hub の最小 TLS バージョン = 1.2 (--min-tls-version 1.2)",
+          "threat": "古い TLS・弱い暗号による盗聴・中間者攻撃",
+          "factRef": "f-az-iot-06"
+        },
+        {
+          "id": "c6",
+          "layer": "運用・鍵管理",
+          "title": "TLS ルート CA を更新できるようにする",
+          "detail": "IoT Hub のサーバー証明書は DigiCert Global Root G2 発行。端末には DigiCert Global G2 と Microsoft RSA Root CA 2017 の両方を信頼させ、ルート CA を遠隔更新できる仕組み (ファームウェア/証明書ストア更新) を持たせる。",
+          "level": "必須",
+          "setting": "デバイスの信頼済みルート CA ストア",
+          "threat": "ルート CA の緊急移行時に全端末が接続不能になる",
+          "factRef": "f-az-iot-08"
+        },
+        {
+          "id": "c7",
+          "layer": "ネットワーク",
+          "title": "IP フィルターで送信元を限定",
+          "detail": "[ネットワーク] > [パブリック アクセス] で [選択した IP 範囲] にし、許可する IPv4/CIDR を登録する (最大 100 ルール)。組込みエンドポイントにも適用するか選ぶ。許可外は 401 で拒否される。",
+          "level": "推奨",
+          "setting": "IoT Hub > Networking > Public access > Selected IP ranges (properties.networkRuleSets.ipRules)",
+          "threat": "想定外のネットワークからの接続試行・総当たり",
+          "factRef": "f-az-iot-20"
+        },
+        {
+          "id": "c8",
+          "layer": "ネットワーク",
+          "title": "Private Link + パブリック ネットワーク アクセス無効",
+          "detail": "VNet 内にプライベート エンドポイント (サブリソース iotHub) を作り、拠点の機器は VPN/ExpressRoute 経由で接続する。パブリック アクセスを無効にすると Device Update for IoT Hub が使えなくなる点に注意。",
+          "level": "推奨",
+          "setting": "IoT Hub > Networking > Private access (プライベート エンドポイント)、Public network access = Disabled",
+          "threat": "インターネットからの直接攻撃、閉域網からのデータ持ち出し",
+          "factRef": "f-az-iot-23"
+        },
+        {
+          "id": "c9",
+          "layer": "アクセス制御",
+          "title": "サービス API は Entra ID + RBAC",
+          "detail": "業務アプリ・運用者のサービス API 呼び出しは Entra ID と組込みロールで認可し、iothubowner などの共有アクセス ポリシーの使用を減らす。ただし DPS は共有アクセス ポリシーでのハブ連携しかサポートしないと記載があり、拒否設定にすると DPS のプロビジョニングが失敗する。",
+          "level": "推奨",
+          "setting": "IoT Hub > 共有アクセス ポリシー: 共有アクセス ポリシーを使用した接続 = 拒否 (DPS 不使用時)",
+          "threat": "共有アクセス キー漏えいによる全権限での操作",
+          "factRef": "f-az-iot-17"
+        },
+        {
+          "id": "c10",
+          "layer": "アクセス制御",
+          "title": "ルーティング先へはマネージド ID で接続",
+          "detail": "IoT Hub にシステム割り当てマネージド ID を付け、Event Hubs/Storage/Service Bus のエンドポイントを ID ベースで作る。宛先側は必要なロールだけ付与する。",
+          "level": "推奨",
+          "setting": "IoT Hub > Identity、カスタム エンドポイントの認証の種類 = ID ベース",
+          "threat": "接続文字列の漏えい、宛先リソースの公開",
+          "factRef": "f-az-iot-25"
+        },
+        {
+          "id": "c11",
+          "layer": "監視・ログ",
+          "title": "リソース ログ (Connections ほか) の収集",
+          "detail": "Connections・DeviceIdentityOperations・Routes・DeviceTelemetry などのカテゴリを診断設定で Log Analytics へ送る。リソース ログは診断設定を作るまで収集されない。",
+          "level": "必須",
+          "setting": "IoT Hub の [診断設定]",
+          "threat": "不正な接続試行・認証失敗の見逃し",
+          "factRef": "f-az-iot-27"
+        },
+        {
+          "id": "c12",
+          "layer": "監視・ログ",
+          "title": "Event Grid による接続状態監視",
+          "detail": "deviceConnected / deviceDisconnected イベントを購読し、想定外の切断や時間外接続を検知する。",
+          "level": "推奨",
+          "setting": "IoT Hub > Events > Event Subscription",
+          "threat": "端末の乗っ取り・停止の検知遅れ",
+          "factRef": "f-az-iot-29"
+        },
+        {
+          "id": "c13",
+          "layer": "監視・ログ",
+          "title": "Microsoft Defender for IoT を有効化",
+          "detail": "標準層の IoT Hub で Defender for IoT を有効にし、ID 管理・D2C・C2D の通信パターンに対する推奨事項とアラートを受ける。新規ハブでは既定でオン。マイクロ エージェントは 2027-06-01 退役予定。",
+          "level": "推奨",
+          "setting": "IoT Hub > Defender for IoT > Overview > Secure your IoT solution",
+          "threat": "異常な通信パターン・脆弱な構成の放置",
+          "factRef": "f-az-iot-30"
+        },
+        {
+          "id": "c14",
+          "layer": "ID・認証",
+          "title": "SAS トークンの有効期限を短く",
+          "detail": "SAS を使う場合はトークン サービスなどで有効期限付きトークンを発行する。期限切れで IoT Hub は接続を切るため、端末は再取得する。",
+          "level": "推奨",
+          "setting": "SAS トークンの有効期限 (se)",
+          "threat": "盗まれたトークンの長期悪用",
+          "factRef": "f-az-iot-14"
+        }
+      ],
+      "logs": [
+        {
+          "id": "l1",
+          "name": "IoT Hub Connections ログ",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "deviceConnect / deviceDisconnect とエラー。properties に deviceId、sdkVersion、protocol、authType (scope・type: sas/x509 等・issuer・acceptingIpFilterRule)、maskedIpAddress。",
+          "answers": [
+            "どの端末がいつどのプロトコル・認証方式で接続したか",
+            "不正な接続試行はないか"
+          ],
+          "enable": "IoT Hub の [診断設定] でカテゴリ Connections を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-iot-26"
+        },
+        {
+          "id": "l2",
+          "name": "IoT Hub DeviceIdentityOperations ログ",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h4",
+          "records": "ID レジストリのエントリ作成・更新・削除時のエラー (deviceId、statusCode、maskedIpAddress)。",
+          "answers": [
+            "デバイス登録・削除の失敗",
+            "プロビジョニングの異常"
+          ],
+          "enable": "[診断設定] でカテゴリ DeviceIdentityOperations を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-iot-27"
+        },
+        {
+          "id": "l3",
+          "name": "IoT Hub Routes ログ",
+          "service": "Log Analytics (AzureDiagnostics テーブル)",
+          "hop": "h5",
+          "records": "ルート評価のエラー (条件が undefined 等) とエンドポイントの正常性。",
+          "answers": [
+            "業務システムへのデータが欠落していないか",
+            "宛先エンドポイントが不健全になっていないか"
+          ],
+          "enable": "[診断設定] でカテゴリ Routes を有効化する。",
+          "defaultOn": false,
+          "retention": "送信先の保持設定に従う。",
+          "factRef": "f-az-iot-28"
+        },
+        {
+          "id": "l4",
+          "name": "IoT Hub メトリクス",
+          "service": "Azure Monitor メトリクス",
+          "hop": "h4",
+          "records": "接続デバイス数、テレメトリ送信数、スロットリング エラーなど (TLS バージョン・暗号スイートの確認にもメトリクス/診断ログを使える)。",
+          "answers": [
+            "接続数の急増・急減",
+            "TLS 1.2 未満の端末が残っていないか"
+          ],
+          "enable": "自動収集。",
+          "defaultOn": true,
+          "retention": "Azure Monitor メトリクスの保持期間に従う。",
+          "factRef": "f-az-iot-27"
+        },
+        {
+          "id": "l5",
+          "name": "Event Grid デバイス接続イベント",
+          "service": "Event Grid (Logic Apps / Functions / Event Hubs 等へ)",
+          "hop": "h7",
+          "records": "deviceConnected / deviceDisconnected イベント。",
+          "answers": [
+            "端末の接続状態の変化をリアルタイムに把握する"
+          ],
+          "enable": "IoT Hub の [イベント] でイベント サブスクリプションを作る。",
+          "defaultOn": false,
+          "retention": "購読先の保持設定に従う。",
+          "factRef": "f-az-iot-29"
+        },
+        {
+          "id": "l6",
+          "name": "Defender for IoT アラート",
+          "service": "Microsoft Defender for Cloud / Defender for IoT",
+          "hop": "h7",
+          "records": "IoT Hub のセキュリティ推奨事項とアラート。",
+          "answers": [
+            "構成上の弱点や不審な通信パターンはないか"
+          ],
+          "enable": "IoT Hub で Defender for IoT を有効化する (標準層のみ、新規ハブは既定オン)。",
+          "defaultOn": true,
+          "retention": "今回確認していない。",
+          "factRef": "f-az-iot-31"
+        },
+        {
+          "id": "l7",
+          "name": "アクティビティ ログ",
+          "service": "Azure アクティビティ ログ",
+          "hop": "h7",
+          "records": "IoT Hub・DPS の構成変更 (IP フィルター、ネットワーク アクセス、共有アクセス ポリシー、診断設定) と実行者。",
+          "answers": [
+            "誰が IP フィルターやパブリック アクセスを変更したか"
+          ],
+          "enable": "自動記録。長期保管は Log Analytics へ転送する。",
+          "defaultOn": true,
+          "retention": "既定の保持日数は今回確認していない。",
+          "factRef": "f-az-iot-27"
+        }
+      ],
+      "buildSteps": [
+        {
+          "no": 1,
+          "title": "標準層の IoT Hub を最小 TLS 1.2 で作る",
+          "detail": "S1 など標準層で作成し、最小 TLS 1.2 とシステム割り当てマネージド ID を有効にする。Defender for IoT は標準層のみ対応。",
+          "console": "IoT Hub > 作成 > 管理 > 詳細 > 最小 TLS バージョン: 1.2 / Defender for IoT: オン",
+          "cli": "az iot hub create --resource-group rg-iot --name corp-iothub --location japaneast --sku S1 --min-tls-version 1.2 --mi-system-assigned",
+          "security": "TLS 1.2 強制はパブリック クラウドのみ。強制前に全端末の TLS 1.2 対応を確認する。",
+          "factRef": "f-az-iot-06"
+        },
+        {
+          "no": 2,
+          "title": "X.509 CA 証明書を登録し検証する",
+          "detail": "本番用の CA (購入または社内 PKI) のルート/中間証明書を登録し、所有証明を行う。",
+          "console": "IoT Hub > セキュリティ設定 > 証明書 > 追加",
+          "cli": "az iot hub certificate create --hub-name corp-iothub --resource-group rg-iot --name corp-device-ca --path ./corp-device-ca.pem --verified",
+          "security": "自己署名 CA は検証用に留める。CA の秘密鍵はオフラインで厳重に管理する。",
+          "factRef": "f-az-iot-10"
+        },
+        {
+          "no": 3,
+          "title": "DPS を作成し IoT Hub と連携する",
+          "detail": "DPS を作り、IoT Hub をリンクする。",
+          "console": "Device Provisioning Service > 作成 > リンクされた IoT Hub > 追加",
+          "cli": "az iot dps create --name corp-dps --resource-group rg-iot --location japaneast && az iot dps linked-hub create --dps-name corp-dps --resource-group rg-iot --hub-name corp-iothub",
+          "security": "DPS は共有アクセス ポリシーでのハブ連携しか対応しないと記載があるため、IoT Hub の共有アクセス ポリシーを拒否にしない。",
+          "factRef": "f-az-iot-18"
+        },
+        {
+          "no": 4,
+          "title": "X.509 登録グループを作る",
+          "detail": "中間 CA 証明書を使った登録グループを作り、同じ CA で署名された端末を自動登録する。",
+          "console": "DPS > 登録の管理 > 登録グループの追加 (構成証明: 証明書)",
+          "cli": "az iot dps enrollment-group create --dps-name corp-dps --resource-group rg-iot --enrollment-id sensors-2026 --certificate-path ./intermediate-ca.pem",
+          "security": "侵害時は登録グループを無効化する。IoT Hub 側の登録も別途処理する。",
+          "factRef": "f-az-iot-19"
+        },
+        {
+          "no": 5,
+          "title": "(個別登録する場合) デバイス ID を X.509 CA 認証で作る",
+          "detail": "DPS を使わない場合は IoT Hub にデバイス ID を作る。",
+          "console": "IoT Hub > デバイス > デバイスの追加 (認証の種類: X.509 CA 署名済み)",
+          "cli": "az iot hub device-identity create --hub-name corp-iothub --resource-group rg-iot --device-id sensor-0001 --am x509_ca",
+          "security": "対称キーにする場合も端末ごとに別キーにする。",
+          "factRef": "f-az-iot-15"
+        },
+        {
+          "no": 6,
+          "title": "IP フィルターで送信元を限定する",
+          "detail": "許可する拠点・回線の IP 範囲だけを登録する (最大 100)。ポータルから操作する端末の IP も必要に応じて許可する。",
+          "console": "IoT Hub > セキュリティ設定 > ネットワーク > パブリック アクセス > 選択した IP 範囲",
+          "cli": "az resource update -n corp-iothub -g rg-iot --resource-type Microsoft.Devices/IotHubs --add properties.networkRuleSets.ipRules \"{\\\"action\\\":\\\"Allow\\\",\\\"filterName\\\":\\\"FactoryA\\\",\\\"ipMask\\\":\\\"203.0.113.0/24\\\"}\"",
+          "security": "モバイル回線など送信元 IP が変わる端末には適用しにくい。Private Link と併用を検討する。",
+          "factRef": "f-az-iot-21"
+        },
+        {
+          "no": 7,
+          "title": "(閉域化する場合) プライベート エンドポイントを作りパブリック アクセスを無効化する",
+          "detail": "VNet 内にサブリソース iotHub のプライベート エンドポイントを作り、プライベート DNS ゾーンと統合する。拠点の機器は S2S/ExpressRoute 経由で接続する。",
+          "console": "IoT Hub > ネットワーク > プライベート アクセス > プライベート エンドポイントの作成 / パブリック アクセス: 無効",
+          "cli": "az network private-endpoint create --name pe-iothub --resource-group rg-iot --vnet-name HubVNet --subnet PrivateEndpoints --private-connection-resource-id <IoT HubのリソースID> --group-id iotHub --connection-name pe-iothub-conn",
+          "security": "パブリック アクセスを無効にすると Device Update for IoT Hub は使えない。ポータル操作もプライベート経路が必要になる。",
+          "factRef": "f-az-iot-24"
+        },
+        {
+          "no": 8,
+          "title": "マネージド ID でルーティング エンドポイントとルートを作る",
+          "detail": "Event Hubs 側で IoT Hub のマネージド ID に送信ロールを付与し、ID ベースのエンドポイントとルートを作る。",
+          "console": "IoT Hub > ハブの設定 > メッセージ ルーティング > カスタム エンドポイント / ルートの追加",
+          "cli": "az iot hub message-endpoint create eventhub -n corp-iothub --en telemetry-eh --endpoint-uri sb://<namespace>.servicebus.windows.net --entity-path telemetry --identity [system] && az iot hub message-route create -n corp-iothub --route-name telemetry --endpoint-name telemetry-eh --source DeviceMessages",
+          "security": "接続文字列を使わず、宛先のロールは最小限にする。",
+          "factRef": "f-az-iot-25"
+        },
+        {
+          "no": 9,
+          "title": "診断設定でリソース ログを収集する",
+          "detail": "Connections・DeviceIdentityOperations・Routes・DeviceTelemetry などを Log Analytics へ送る。",
+          "console": "IoT Hub > 監視 > 診断設定 > 診断設定を追加",
+          "cli": "az monitor diagnostic-settings create --name iothub-diag --resource <IoT HubのリソースID> --workspace <ワークスペースのリソースID> --logs '[{\"category\":\"Connections\",\"enabled\":true},{\"category\":\"DeviceIdentityOperations\",\"enabled\":true},{\"category\":\"Routes\",\"enabled\":true},{\"category\":\"DeviceTelemetry\",\"enabled\":true}]' --metrics '[{\"category\":\"AllMetrics\",\"enabled\":true}]'",
+          "security": "ログには端末 ID とマスク済み IP が含まれるため保存先の権限を絞る。",
+          "factRef": "f-az-iot-27"
+        },
+        {
+          "no": 10,
+          "title": "Defender for IoT と接続状態監視を有効化する",
+          "detail": "Defender for IoT がオンか確認し、Event Grid で deviceConnected/deviceDisconnected を購読する。",
+          "console": "IoT Hub > Defender for IoT > Overview / IoT Hub > Events > + Event Subscription",
+          "cli": "",
+          "security": "アラートの通知先 (SOC) を決めておく。",
+          "factRef": "f-az-iot-30"
+        }
+      ],
+      "threats": [
+        {
+          "threat": "デバイスからの鍵・証明書の抽出と複製",
+          "impact": "正規端末になりすまして偽データ送信や C2D 命令の受信が行われる。",
+          "mitigations": [
+            "c3",
+            "c2",
+            "c1"
+          ]
+        },
+        {
+          "threat": "盗難・侵害されたデバイスの継続接続",
+          "impact": "不正データの混入、ほかの端末への足がかり。",
+          "mitigations": [
+            "c4",
+            "c11",
+            "c12"
+          ]
+        },
+        {
+          "threat": "古い TLS・ルート CA 問題による中間者攻撃/接続不能",
+          "impact": "通信の盗聴・改ざん、またはルート CA 変更時の大量接続断。",
+          "mitigations": [
+            "c5",
+            "c6"
+          ]
+        },
+        {
+          "threat": "想定外のネットワークからの接続・総当たり",
+          "impact": "認証突破の試行や DoS。",
+          "mitigations": [
+            "c7",
+            "c8",
+            "c11"
+          ]
+        },
+        {
+          "threat": "共有アクセス キー (iothubowner 等) の漏えい",
+          "impact": "全デバイスの登録変更・命令送信が可能になる。",
+          "mitigations": [
+            "c9",
+            "c14"
+          ]
+        },
+        {
+          "threat": "ルーティング先からのデータ流出",
+          "impact": "接続文字列の漏えいや宛先公開でテレメトリが外部に出る。",
+          "mitigations": [
+            "c10",
+            "c8"
+          ]
+        },
+        {
+          "threat": "デバイスの脆弱性・不審な挙動の放置",
+          "impact": "ボットネット化などの被害。",
+          "mitigations": [
+            "c13",
+            "c11"
+          ]
+        }
+      ],
+      "limits": [
+        {
+          "text": "IoT Hub は 2025-08-31 に TLS 1.0/1.1 と弱い暗号スイートのサポートを終了した。",
+          "factRef": "f-az-iot-05"
+        },
+        {
+          "text": "TLS 1.2 の強制 (最小 TLS) はパブリック クラウド リージョンのみ。",
+          "factRef": "f-az-iot-07"
+        },
+        {
+          "text": "IP フィルターは最大 100 ルール。許可外の IP は 401 で拒否され、ポータル操作にも適用される。",
+          "factRef": "f-az-iot-22"
+        },
+        {
+          "text": "パブリック ネットワーク アクセスを無効にすると Device Update for IoT Hub が使えない。",
+          "factRef": "f-az-iot-24"
+        },
+        {
+          "text": "Microsoft Entra ID 認証は IoT Hub のデバイス API (D2C メッセージ等) では使えない。デバイスは対称キーか X.509。",
+          "factRef": "f-az-iot-16"
+        },
+        {
+          "text": "HTTPS で C2D メッセージを受ける端末のポーリングは 25 分に 1 回以下にする。",
+          "factRef": "f-az-iot-03"
+        },
+        {
+          "text": "MQTT と HTTPS は TLS 接続 1 本につき 1 デバイス ID のみ。複数 ID を多重化するフィールド ゲートウェイは AMQP を使う。",
+          "factRef": "f-az-iot-04"
+        },
+        {
+          "text": "Defender for IoT は標準層の IoT Hub のみ対応。マイクロ エージェントは 2027-06-01 に退役予定。",
+          "factRef": "f-az-iot-32"
+        },
+        {
+          "text": "Azure Device Registry 統合と Microsoft 管理 X.509 証明書管理はパブリック プレビューで、本番利用は推奨されない (既存ハブからのアップグレード手段なし)。",
+          "factRef": "f-az-iot-33"
+        },
+        {
+          "text": "共有アクセス ポリシーを拒否すると DPS のプロビジョニングが失敗する (DPS は共有アクセス ポリシーでのハブ連携のみ対応と記載)。",
+          "factRef": "f-az-iot-18"
+        },
+        {
+          "text": "ルート CA の移行はまれだが、侵害時の緊急移行に備えて端末のルート CA を更新できるようにしておく必要がある。",
+          "factRef": "f-az-iot-09"
+        }
+      ],
+      "facts": [
+        {
+          "id": "f-az-iot-01",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-devguide-protocols",
+          "anchor": "The standard AMQP protocol uses port 5671, and MQTT listens on port 8883.",
+          "ja": "AMQP は 5671、MQTT は 8883 を使う。"
+        },
+        {
+          "id": "f-az-iot-03",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-devguide-protocols",
+          "anchor": "When devices use the HTTPS protocol, each device should poll for cloud-to-device messages no more than once every 25 minutes.",
+          "ja": "HTTPS の端末は C2D メッセージのポーリングを 25 分に 1 回以下にする。"
+        },
+        {
+          "id": "f-az-iot-04",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-devguide-protocols",
+          "anchor": "MQTT and HTTPS support only a single device identity (device ID plus credentials) per TLS connection.",
+          "ja": "MQTT と HTTPS は TLS 接続 1 本につき 1 つのデバイス ID だけを扱う。"
+        },
+        {
+          "id": "f-az-iot-05",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-tls-support",
+          "anchor": "Azure IoT Hub ends support for TLS 1.0 and 1.1 in alignment with the Azure wide service announcement",
+          "ja": "IoT Hub は Azure 全体の方針に合わせて TLS 1.0/1.1 のサポートを終了した (2025-08-31)。"
+        },
+        {
+          "id": "f-az-iot-06",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-tls-support",
+          "anchor": "When TLS 1.2 enforcement is enabled, the service also enforces the use of strong cipher suites",
+          "ja": "TLS 1.2 強制を有効にすると強い暗号スイートの使用も強制される。"
+        },
+        {
+          "id": "f-az-iot-07",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-tls-support",
+          "anchor": "Currently, TLS 1.2 enforcement is supported only in public cloud regions.",
+          "ja": "TLS 1.2 強制は現在パブリック クラウド リージョンのみ対応。"
+        },
+        {
+          "id": "f-az-iot-08",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-tls-support",
+          "anchor": "All IoT hubs in the global Azure cloud use the TLS certificate issued by the DigiCert Global Root G2.",
+          "ja": "グローバル Azure の IoT Hub は DigiCert Global Root G2 発行の TLS 証明書を使う。"
+        },
+        {
+          "id": "f-az-iot-09",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-tls-support",
+          "anchor": "Always prepare your IoT solution for the unlikely event that a root CA is compromised and an emergency root CA migration is necessary.",
+          "ja": "ルート CA の侵害による緊急移行に常に備えておく。"
+        },
+        {
+          "id": "f-az-iot-10",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-x509",
+          "anchor": "X.509 CA signed - This option is recommended for production scenarios and is the focus of this article.",
+          "ja": "本番には X.509 CA 署名方式が推奨される。"
+        },
+        {
+          "id": "f-az-iot-12",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-x509",
+          "anchor": "we recommend using Hardware Secure Modules (HSM) capable of internally generating private keys.",
+          "ja": "秘密鍵を内部生成できる HSM の使用を推奨する。"
+        },
+        {
+          "id": "f-az-iot-14",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-sas",
+          "anchor": "When the token expires, the IoT hub severs the device/module connection.",
+          "ja": "トークンの期限が切れると IoT Hub はデバイス/モジュールの接続を切る。"
+        },
+        {
+          "id": "f-az-iot-15",
+          "url": "https://learn.microsoft.com/en-us/azure/iot/iot-security-best-practices",
+          "anchor": "Each device needs unique credentials to prevent widespread compromise if a key is leaked.",
+          "ja": "鍵漏えい時の被害拡大を防ぐため、各デバイスに一意の資格情報が必要。"
+        },
+        {
+          "id": "f-az-iot-16",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-azure-ad",
+          "anchor": "Authentication with Microsoft Entra ID isn't supported for the IoT Hub device APIs (like device-to-cloud messages and update reported properties).",
+          "ja": "Entra ID 認証は IoT Hub のデバイス API には使えない。"
+        },
+        {
+          "id": "f-az-iot-17",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-azure-ad",
+          "anchor": "To minimize potential security issues inherent in security tokens, we recommend that you enforce Microsoft Entra authentication whenever possible.",
+          "ja": "セキュリティ トークン固有の問題を減らすため、可能な限り Entra 認証を強制することを推奨する。"
+        },
+        {
+          "id": "f-az-iot-18",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/authenticate-authorize-azure-ad",
+          "anchor": "since Device Provisioning Service (DPS) only supports linking IoT hubs using shared access policies, all device provisioning flows fail",
+          "ja": "DPS は共有アクセス ポリシーでのハブ連携のみ対応のため、共有アクセス ポリシーを拒否するとプロビジョニングが失敗する。"
+        },
+        {
+          "id": "f-az-iot-19",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-dps/how-to-revoke-device-access-portal",
+          "anchor": "Disabling an individual enrollment or enrollment group doesn't remove an existing device registration from IoT Hub.",
+          "ja": "DPS の登録/登録グループを無効化しても、IoT Hub の既存デバイス登録は削除されない。"
+        },
+        {
+          "id": "f-az-iot-20",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-ip-filtering",
+          "anchor": "This default setting means that your hub blocks connections from all IP addresses.",
+          "ja": "IP フィルターのグリッドが空の既定状態では、全 IP からの接続をブロックする。"
+        },
+        {
+          "id": "f-az-iot-21",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-ip-filtering",
+          "anchor": "Any connection attempt from an IP address that isn't explicitly allowed receives an unauthorized 401 status code and description.",
+          "ja": "明示的に許可されていない IP からの接続は 401 で拒否される。"
+        },
+        {
+          "id": "f-az-iot-22",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-ip-filtering",
+          "anchor": "The Add option is disabled when you reach the maximum of 100 IP filter rules.",
+          "ja": "IP フィルター ルールは最大 100 個。"
+        },
+        {
+          "id": "f-az-iot-23",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/virtual-network-support",
+          "anchor": "you can set up a private endpoint for your IoT hub so that services inside your virtual network can reach IoT Hub without sending traffic to IoT Hub's public endpoint",
+          "ja": "プライベート エンドポイントを作ると VNet 内から公開エンドポイントを通らずに IoT Hub に到達できる。"
+        },
+        {
+          "id": "f-az-iot-24",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-public-network-access",
+          "anchor": "Disabling Public Network Access prevents you from using Device Update for IoT Hub.",
+          "ja": "パブリック ネットワーク アクセスを無効にすると Device Update for IoT Hub が使えない。"
+        },
+        {
+          "id": "f-az-iot-25",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-managed-identity",
+          "anchor": "managed identities can be used to connect IoT Hub to other Azure services for features such as message routing",
+          "ja": "マネージド ID でメッセージ ルーティング先などの Azure サービスへ接続できる。"
+        },
+        {
+          "id": "f-az-iot-26",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/monitor-iot-hub-reference",
+          "anchor": "This category is useful for identifying unauthorized connection attempts and or alerting when you lose connection to devices.",
+          "ja": "Connections カテゴリは不正な接続試行の特定や接続断のアラートに役立つ。"
+        },
+        {
+          "id": "f-az-iot-27",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/monitor-iot-hub",
+          "anchor": "Resource logs aren't collected and stored until you create a diagnostic setting and route the logs to one or more locations.",
+          "ja": "リソース ログは診断設定を作るまで収集・保存されない。"
+        },
+        {
+          "id": "f-az-iot-28",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/monitor-iot-hub-reference",
+          "anchor": "The message routing category tracks errors that occur during message route evaluation and endpoint health as perceived by IoT Hub.",
+          "ja": "Routes カテゴリはルート評価のエラーとエンドポイントの正常性を記録する。"
+        },
+        {
+          "id": "f-az-iot-29",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/monitor-device-connection-state",
+          "anchor": "Subscribe to the deviceConnected and deviceDisconnected events on Event Grid to get alerts and monitor the device connection state.",
+          "ja": "Event Grid の deviceConnected / deviceDisconnected を購読して接続状態を監視する。"
+        },
+        {
+          "id": "f-az-iot-30",
+          "url": "https://learn.microsoft.com/en-us/azure/defender-for-iot/device-builders/quickstart-onboard-iot-hub",
+          "anchor": "Defender for IoT integrates into Azure IoT Hub to provide real-time monitoring, recommendations, and alerts.",
+          "ja": "Defender for IoT は IoT Hub に統合され、監視・推奨事項・アラートを提供する。"
+        },
+        {
+          "id": "f-az-iot-31",
+          "url": "https://learn.microsoft.com/en-us/azure/defender-for-iot/device-builders/quickstart-onboard-iot-hub",
+          "anchor": "For all new IoT hubs, Defender for IoT is set to On by default.",
+          "ja": "新規 IoT Hub では Defender for IoT が既定でオン。"
+        },
+        {
+          "id": "f-az-iot-32",
+          "url": "https://learn.microsoft.com/en-us/azure/defender-for-iot/device-builders/overview",
+          "anchor": "Defender for IoT plans to retire the micro agent on June 1, 2027.",
+          "ja": "Defender for IoT のマイクロ エージェントは 2027-06-01 に退役予定。"
+        },
+        {
+          "id": "f-az-iot-33",
+          "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-what-is-new",
+          "anchor": "Azure IoT Hub with Azure Device Registry integration and Microsoft-backed X.509 certificate management is in public preview and isn't recommended for production workloads.",
+          "ja": "ADR 統合と Microsoft 管理 X.509 証明書管理はパブリック プレビューで本番には推奨されない。"
+        }
+      ]
+    }
+  ],
+  "platformLogs": [],
+  "platformControls": [],
+  "facts": [],
+  "notes": [
+    "VPN Gateway FAQ には『認証は事前共有キーに限られる』という古い記述が残っているが、別ページ (site-to-site-certificate-authentication-gateway-about、2026-05 リリース) で S2S 証明書認証が案内されている。後者を採用した。",
+    "VPN Gateway FAQ には『Basic SKU は Basic SKU 公開 IP のみ対応』とある一方、SKU 統合ページは『Basic SKU も Standard 公開 IP で作成する』としており食い違う。Basic SKU は本番非推奨として扱い、詳細は書いていない。",
+    "S2S の IPsec が使うポート (UDP 500/4500・ESP) は S2S のページでは明記を確認できなかった。UDP 500/4500 と IP プロトコル 50 の記述は FAQ の P2S (IKEv2) の項にある。",
+    "P2S の Android 対応は、P2S 概要に『OpenVPN で Android から接続可』とあるだけで、FAQ の対応 OS 一覧 (Windows 11 / macOS 13+ / Linux (strongSwan) / iOS) とクライアント設定手順には Android がない。Azure VPN Client の iOS 版・Android 版は公式ドキュメントで確認できなかった。",
+    "macOS の対応バージョンは、Entra クライアント設定ページが 12〜15、P2S 概要と What's new (2.8.100) が 13.0 以上と記載しており食い違う。13.0 以上を採用した。",
+    "P2S をブラウザだけで使えないことを明示した公式の一文は見つからなかった (クライアントとプロファイルが必須という手順から判断)。",
+    "各ログの保持期間 (アクティビティ ログ、Entra サインイン ログ、Azure Monitor メトリクスの既定値) は今回確認していない。リソース ログは送信先 (Log Analytics 等) の設定に従う。",
+    "IoT のセキュリティ ベスト プラクティス ページには『IoT Hub は TLS 1.0/1.1/1.2 をサポート』という記述が残るが、TLS サポート ページでは 2025-08-31 に TLS 1.0/1.1 のサポート終了と記載されている。後者を採用した。",
+    "IoT Hub の Entra ID ページは『DPS は共有アクセス ポリシーでのハブ連携のみ対応』と警告する一方、CLI の az iot dps linked-hub create (azure-iot 拡張) には --auth-type SystemAssigned/UserAssigned がある。どちらが現状か確認しきれなかったため、共有アクセス ポリシーを拒否しない手順にした。",
+    "az iot hub message-endpoint は CLI リファレンス上プレビュー。az iot hub device-identity / message-route / dps linked-hub (拡張版) は azure-iot 拡張のコマンド。",
+    "ExpressRoute Direct の MACsec を Azure CLI (az network express-route port link update) で設定するパラメーターは確認しきれず、公式手順の Azure PowerShell (Set-AzExpressRoutePort) を記載した。ポータル手順も未確認。",
+    "ExpressRoute ゲートウェイ (virtualNetworkGateways) で取得できるリソース ログ カテゴリは確認しきれなかったため、ER のログは回線の PeeringRouteLog とメトリクス、Connection Monitor、Traffic Collector を中心にした。",
+    "Defender for IoT の IoT Hub 統合機能 (マイクロ エージェント以外) の退役予定は確認できなかった。マイクロ エージェントは 2027-06-01 退役予定。",
+    "Virtual WAN との違いは仮想ハブが Microsoft 管理であることとルーティング インテントで Firewall に誘導する点に絞った。Virtual WAN 固有の SKU・ログ カテゴリ (Microsoft.Network/vpnGateways 等) の詳細は書いていない。",
+    "Azure Firewall の作成は CLI 拡張 (az network firewall) のパラメーター確認を省き、ポータル操作として記載した。"
+  ]
+}

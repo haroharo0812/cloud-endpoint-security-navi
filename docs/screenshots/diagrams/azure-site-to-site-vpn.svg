@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1876" height="625.6" viewBox="0 0 1876 625.6" font-family="'Yu Gothic UI','Meiryo UI','Segoe UI',sans-serif">
+<title>Azure VPN Gateway サイト間 VPN (S2S)</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7b8794"/></marker></defs>
+<rect x="0" y="0" width="1876" height="625.6" rx="0" fill="#ffffff"/>
+<text x="24" y="46" font-size="18" fill="#1f2933" text-anchor="start" font-weight="bold">[Azure] Azure VPN Gateway サイト間 VPN (S2S)</text>
+<text x="24" y="66" font-size="12" fill="#52606d" text-anchor="start">拠点接続</text>
+<rect x="6" y="207.6" width="514" height="342" rx="10" fill="#eef2fb"/>
+<text x="16" y="539.6" font-size="12" fill="#2f4f9a" text-anchor="start" font-weight="bold">社内拠点</text>
+<rect x="528" y="207.6" width="268" height="342" rx="10" fill="#fdf6e9"/>
+<text x="538" y="539.6" font-size="12" fill="#8a5a00" text-anchor="start" font-weight="bold">インターネット</text>
+<rect x="804" y="207.6" width="1066" height="342" rx="10" fill="#e8f3fc"/>
+<text x="814" y="539.6" font-size="12" fill="#0f5a9c" text-anchor="start" font-weight="bold">Azure</text>
+<rect x="24" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="32" y="240.6" width="32" height="17" rx="4" fill="#e6edf7"/>
+<text x="38" y="252.1" font-size="10.5" fill="#1e5aa8">端末</text>
+<text x="32" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">拠点の社内 LAN 端末</text>
+<rect x="24" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="30" y="348.1" font-size="10.5" fill="#1d6b36">拠点側ネットワーク分離</text>
+<line x1="198" y1="279.6" x2="296" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="247" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">社内 LAN → IPsec</text>
+<text x="247" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">暗号化</text>
+<rect x="300" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="308" y="240.6" width="52" height="17" rx="4" fill="#e6edf7"/>
+<text x="314" y="252.1" font-size="10.5" fill="#1e5aa8">接続終端</text>
+<text x="308" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">オンプレ VPN 機器</text>
+<text x="308" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">(CPE)</text>
+<rect x="300" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="306" y="348.1" font-size="10.5" fill="#1d6b36">強固な事前共有キー …</text>
+<rect x="300" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="306" y="372.1" font-size="10.5" fill="#1d6b36">カスタム IPsec/IKE ポリシー</text>
+<rect x="300" y="381.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="306" y="396.1" font-size="10.5" fill="#1d6b36">両インスタンスへのトンネル</text>
+<line x1="474" y1="279.6" x2="572" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="523" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">IPsec/IKE (IKEv2</text>
+<text x="523" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">推奨、IKEv1</text>
+<text x="523" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">も可)・NAT-T 対応</text>
+<rect x="576" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="584" y="240.6" width="82" height="17" rx="4" fill="#e6edf7"/>
+<text x="590" y="252.1" font-size="10.5" fill="#1e5aa8">インターネット</text>
+<text x="584" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">インターネット</text>
+<rect x="576" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="582" y="348.1" font-size="10.5" fill="#1d6b36">IPsec による暗号化</text>
+<rect x="576" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="582" y="372.1" font-size="10.5" fill="#1d6b36">DDoS Network Protection</text>
+<line x1="750" y1="279.6" x2="848" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="799" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">IPsec/IKE</text>
+<text x="799" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">(ルートベース)、任</text>
+<text x="799" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">意で BGP</text>
+<rect x="852" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="860" y="240.6" width="52" height="17" rx="4" fill="#e6edf7"/>
+<text x="866" y="252.1" font-size="10.5" fill="#1e5aa8">接続終端</text>
+<text x="860" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">Azure VPN Gateway</text>
+<text x="860" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">(ハブ VNet の</text>
+<text x="860" y="310.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">GatewaySubnet)</text>
+<rect x="852" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="348.1" font-size="10.5" fill="#1d6b36">AZ SKU (ゾーン冗長)</text>
+<rect x="852" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="372.1" font-size="10.5" fill="#1d6b36">アクティブ/アクティブ</text>
+<rect x="852" y="381.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="396.1" font-size="10.5" fill="#1d6b36">ルートベース VPN + BGP</text>
+<rect x="852" y="405.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="858" y="420.1" font-size="10.5" fill="#1d6b36">診断ログ</text>
+<rect x="852" y="429.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="444.1" font-size="10.5" fill="#8a4b00">GatewayDiagnosticLog</text>
+<rect x="852" y="453.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="468.1" font-size="10.5" fill="#8a4b00">TunnelDiagnosticLog</text>
+<rect x="852" y="477.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="492.1" font-size="10.5" fill="#8a4b00">RouteDiagnosticLog</text>
+<rect x="852" y="501.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="858" y="516.1" font-size="10.5" fill="#8a4b00">IKEDiagnosticLog</text>
+<line x1="1026" y1="279.6" x2="1124" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="1075" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">復号後の業務通信</text>
+<text x="1075" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">(TCP/UDP)</text>
+<rect x="1128" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1d6b36" stroke-width="1.6"/>
+<rect x="1136" y="240.6" width="32" height="17" rx="4" fill="#e6edf7"/>
+<text x="1142" y="252.1" font-size="10.5" fill="#1e5aa8">検査</text>
+<text x="1136" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">Azure Firewall (ハブ</text>
+<text x="1136" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">VNet)</text>
+<rect x="1128" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1134" y="348.1" font-size="10.5" fill="#1d6b36">Azure Firewal…</text>
+<rect x="1128" y="357.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1134" y="372.1" font-size="10.5" fill="#1d6b36">UDR による経路強制</text>
+<rect x="1128" y="381.6" width="172" height="20" rx="4" fill="#fff1dc"/>
+<text x="1134" y="396.1" font-size="10.5" fill="#8a4b00">Azure Firewall ルール ログ</text>
+<line x1="1302" y1="279.6" x2="1400" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="1351" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">VNet ピアリング</text>
+<text x="1351" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">(Azure バックボーン</text>
+<text x="1351" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">)</text>
+<rect x="1404" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="1412" y="240.6" width="32" height="17" rx="4" fill="#e6edf7"/>
+<text x="1418" y="252.1" font-size="10.5" fill="#1e5aa8">ハブ</text>
+<text x="1412" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">VNet ピアリング</text>
+<text x="1412" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">(ゲートウェイ転送)</text>
+<rect x="1404" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1410" y="348.1" font-size="10.5" fill="#1d6b36">ハブ＆スポーク分離</text>
+<line x1="1578" y1="279.6" x2="1676" y2="279.6" stroke="#7b8794" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="1627" y="247.1" font-size="9.5" fill="#52606d" text-anchor="middle">業務アプリのプロト</text>
+<text x="1627" y="259.1" font-size="9.5" fill="#52606d" text-anchor="middle">コル (例: HTTPS</text>
+<text x="1627" y="271.1" font-size="9.5" fill="#52606d" text-anchor="middle">443、SQL 1433)</text>
+<rect x="1680" y="233.6" width="172" height="92" rx="8" fill="#ffffff" stroke="#1e5aa8" stroke-width="1.6"/>
+<rect x="1688" y="240.6" width="72" height="17" rx="4" fill="#e6edf7"/>
+<text x="1694" y="252.1" font-size="10.5" fill="#1e5aa8">業務システム</text>
+<text x="1688" y="276.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">スポーク VNet</text>
+<text x="1688" y="293.6" font-size="13" fill="#1f2933" text-anchor="start" font-weight="bold">の業務システム</text>
+<rect x="1680" y="333.6" width="172" height="20" rx="4" fill="#e3f4e8"/>
+<text x="1686" y="348.1" font-size="10.5" fill="#1d6b36">NSG による既定拒否</text>
+<rect x="852" y="80" width="172" height="73.6" rx="8" fill="#fbfbfe" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="860" y="86" width="42" height="17" rx="4" fill="#efeafb"/>
+<text x="866" y="97.5" font-size="10.5" fill="#5b3fa0">制御面</text>
+<text x="860" y="120" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">Azure Monitor / Log</text>
+<text x="860" y="136" font-size="12" fill="#1f2933" text-anchor="start" font-weight="bold">Analytics / Microsof…</text>
+<line x1="938" y1="153.6" x2="1766" y2="231.6" stroke="#8e7cc3" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="24" y="610.1" font-size="10.5" fill="#52606d" text-anchor="start">緑の札 = セキュリティ対策　橙の札 = 取れるログ　破線 = 経路の外 (認証・制御面)　※ = 公式の記述が変わった可能性 (要確認)</text>
+</svg>

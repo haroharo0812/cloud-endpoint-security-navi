@@ -1,0 +1,46 @@
+[aws-a] AWS CLI リファレンス (docs.aws.amazon.com/cli/latest/reference/...) は .md 版が 404 で、アプリの取得規則 (.html→.md) では本文を取れないため facts には入れなかった。buildSteps のサブコマンドとオプション名は全て CLI リファレンス HTML 版の Synopsis で存在を確認した (2026-10-24)。
+[aws-a] Client VPN の TGW 直接アタッチは、管理者ガイドの例が --transit-gateway-id を使う一方、CLI リファレンスの create-client-vpn-endpoint には --transit-gateway-id が無く --transit-gateway-configuration (TransitGatewayId / AvailabilityZones) がある。食い違いのため buildSteps では CLI リファレンス側の名前だけを書いた。
+[aws-a] Site-to-Site VPN のトンネルオプション詳細ページ (VPNTunnels.html) は現行版では帯域オプションしか載っておらず、指定可能な値は EC2 API リファレンス (VpnTunnelOptionsSpecification) で確認した。IKE バージョン・暗号を未指定にしたときに受け入れられる値の一覧は公式に明示されたものを確認できず。
+[aws-a] Direct Connect と Client VPN の CloudWatch メトリクスの保持期間は各サービスのページに記載がなく確認できず (Site-to-Site VPN は 15 か月と明記)。
+[aws-a] Verified Access の iOS / Android ブラウザ、Linux での利用可否は公式記載を確認できず、devices は「条件付き」とし note に「確認できず」と残した。Connectivity Client の対応 OS バージョン (Windows 10/11 等) も記載なし。
+[aws-a] Client VPN のデバイスポスチャ (CrowdStrike / Jamf / JumpCloud + Cedar) と TGW 直接アタッチは機能ページにあるが、ドキュメント履歴 (WhatsNew) に掲載がなく提供開始日は確認できず。
+[aws-a] 4 サービスとも、確認したユーザーガイド・ドキュメント履歴に提供終了や新規受付停止の告知は見当たらなかった。2025〜2026 年の変更として拾ったのは、Client VPN の認可ルール上限 200 (2025-03-13)・時間切れ切断 (2025-01-13)・クライアントルート強制 (2025-04-20)・IPv6 (2025-08-25)、Verified Access の非 HTTP 対応 GA (2025-02-05)・OIDC の既定セッション 1 日 (2025-02-24 以降作成分)、Site-to-Site VPN の Security Rebase (PSK の Secrets Manager 保管)。
+[aws-a] Site-to-Site VPN Concentrator (多拠点の安価収容、トンネル帯域最大 100 Mbps) と Cloud WAN 接続はクォータ表と作成画面で存在を確認したが、本データでは扱っていない。
+[aws-a] Client VPN でサブネット関連付け時に VPC への経路が自動で入るかは今回取得したページで確かめていないため、buildSteps は「VPC 以外へのルート追加」だけを書いた。
+[aws-a] 料金は記載していない。platformLogs / platformControls はこのグループへの割り当てが無いため空。
+[aws-b] WorkSpaces Applications (旧 AppStream 2.0) について、提供終了・新規受付終了の公式告知は見つからなかった (2026-10-24 時点)。逆に WorkSpaces Pools と WorkSpaces Secure Browser の移行先として推奨されている。
+[aws-b] WorkSpaces の iPad クライアント自体の新規提供終了・サポート終了日は公式に見つからなかった (EOL 表では iPad 2.x は Supported)。ただし iPad クライアントは PCoIP 専用で、PCoIP は 2027-10-31 にサポート終了するため、事実上 DCV の Web Access (PWA) への切り替えが必要になる。iPad クライアントの要件表は iOS 8.0〜17.0 の記載のままで、現行 iPadOS の正式対応範囲は確認できず。
+[aws-b] WorkSpaces の Linux クライアントのプロトコル対応は、クライアント一覧表 (amazon-workspaces-clients) では DCV のみ、利用開始ガイド (workspaces-user-getting-started) では PCoIP・DCV 両対応と記載が食い違う。
+[aws-b] WorkSpaces で端末のローカルドライブを WorkSpace にマウントする「ドライブ リダイレクト」に当たる機能は公式に見つからず、DCV のファイル転送 (My Storage) と USB リダイレクトのみ確認した。
+[aws-b] WorkSpaces の信頼済みデバイスを CLI で設定するオプションは確認できず (modify-workspace-access-properties は ALLOW / DENY のみ)。コンソール手順で記載した。
+[aws-b] WorkSpaces の CloudWatch メトリクス、Device Defender 監査結果、GuardDuty 検出結果、Security Hub CSPM の検査結果、AWS Config 履歴の保持期間は今回のページでは確認できず。
+[aws-b] Session Manager と EC2 Instance Connect Endpoint をモバイル端末 (iOS / Android) のブラウザで使えるかは公式に明記がない。
+[aws-b] EC2 Instance Connect Endpoint のサービスへ、オンプレから Direct Connect / VPN 経由の私設経路で到達する方法は公式に確認できなかった。また EICE 経由の接続で使う通信ポート (端末 → EICE サービス) の番号は公式記載を確認できず。
+[aws-b] Session Manager のポートフォワーディングに必要な SSM Agent の最低版は、前提条件ページ (3.0.222.0) とセッション開始ページ (2.3.672.0) で記載が異なる。
+[aws-b] AWS IoT Core の既存 (既定) デバイスエンドポイントに適用されている TLS セキュリティポリシーの既定値は明記を確認できず。新規ドメイン設定の既定 (IoTSecurityPolicy_TLS13_1_2_2022_10) のみ確認した。
+[aws-b] EventBridge の CLI 例で使った detail-type 'AWS API Call via CloudTrail' は EventBridge の一般仕様で、今回取得したページ (Session Manager のコンソール手順の表記は 'AWS API Call through CloudTrail') とは表記が異なる。
+[azure-a] VPN Gateway FAQ には『認証は事前共有キーに限られる』という古い記述が残っているが、別ページ (site-to-site-certificate-authentication-gateway-about、2026-05 リリース) で S2S 証明書認証が案内されている。後者を採用した。
+[azure-a] VPN Gateway FAQ には『Basic SKU は Basic SKU 公開 IP のみ対応』とある一方、SKU 統合ページは『Basic SKU も Standard 公開 IP で作成する』としており食い違う。Basic SKU は本番非推奨として扱い、詳細は書いていない。
+[azure-a] S2S の IPsec が使うポート (UDP 500/4500・ESP) は S2S のページでは明記を確認できなかった。UDP 500/4500 と IP プロトコル 50 の記述は FAQ の P2S (IKEv2) の項にある。
+[azure-a] P2S の Android 対応は、P2S 概要に『OpenVPN で Android から接続可』とあるだけで、FAQ の対応 OS 一覧 (Windows 11 / macOS 13+ / Linux (strongSwan) / iOS) とクライアント設定手順には Android がない。Azure VPN Client の iOS 版・Android 版は公式ドキュメントで確認できなかった。
+[azure-a] macOS の対応バージョンは、Entra クライアント設定ページが 12〜15、P2S 概要と What's new (2.8.100) が 13.0 以上と記載しており食い違う。13.0 以上を採用した。
+[azure-a] P2S をブラウザだけで使えないことを明示した公式の一文は見つからなかった (クライアントとプロファイルが必須という手順から判断)。
+[azure-a] 各ログの保持期間 (アクティビティ ログ、Entra サインイン ログ、Azure Monitor メトリクスの既定値) は今回確認していない。リソース ログは送信先 (Log Analytics 等) の設定に従う。
+[azure-a] IoT のセキュリティ ベスト プラクティス ページには『IoT Hub は TLS 1.0/1.1/1.2 をサポート』という記述が残るが、TLS サポート ページでは 2025-08-31 に TLS 1.0/1.1 のサポート終了と記載されている。後者を採用した。
+[azure-a] IoT Hub の Entra ID ページは『DPS は共有アクセス ポリシーでのハブ連携のみ対応』と警告する一方、CLI の az iot dps linked-hub create (azure-iot 拡張) には --auth-type SystemAssigned/UserAssigned がある。どちらが現状か確認しきれなかったため、共有アクセス ポリシーを拒否しない手順にした。
+[azure-a] az iot hub message-endpoint は CLI リファレンス上プレビュー。az iot hub device-identity / message-route / dps linked-hub (拡張版) は azure-iot 拡張のコマンド。
+[azure-a] ExpressRoute Direct の MACsec を Azure CLI (az network express-route port link update) で設定するパラメーターは確認しきれず、公式手順の Azure PowerShell (Set-AzExpressRoutePort) を記載した。ポータル手順も未確認。
+[azure-a] ExpressRoute ゲートウェイ (virtualNetworkGateways) で取得できるリソース ログ カテゴリは確認しきれなかったため、ER のログは回線の PeeringRouteLog とメトリクス、Connection Monitor、Traffic Collector を中心にした。
+[azure-a] Defender for IoT の IoT Hub 統合機能 (マイクロ エージェント以外) の退役予定は確認できなかった。マイクロ エージェントは 2027-06-01 退役予定。
+[azure-a] Virtual WAN との違いは仮想ハブが Microsoft 管理であることとルーティング インテントで Firewall に誘導する点に絞った。Virtual WAN 固有の SKU・ログ カテゴリ (Microsoft.Network/vpnGateways 等) の詳細は書いていない。
+[azure-a] Azure Firewall の作成は CLI 拡張 (az network firewall) のパラメーター確認を省き、ポータル操作として記載した。
+[azure-b] Global Secure Access クライアントが Microsoft のエッジへ張るトンネルのプロトコル・ポートは公式で確認できなかったため、h2 の protocol は「未確認」とした。
+[azure-b] Global Secure Access トラフィック ログの Entra 管理センター内での保持期間は公式に記載が見つからず、確認できなかった (トラフィック ログ自体はプレビュー)。
+[azure-b] Global Secure Access クライアントの Linux 版は公式のクライアント一覧 (Windows・Android・macOS・iOS) になく、Linux は「不可」とした。
+[azure-b] Azure Bastion の iPhone / iPad / Android ブラウザーでの動作は公式 FAQ に明記がない (推奨ブラウザーは Windows と Mac のみ)。また FAQ は「IPv6 非対応」、構成設定ページは「IPv4/IPv6 デュアル スタック (プレビュー)」と記述が食い違っていた。
+[azure-b] Front Door の Private Link オリジン作成について、手順ページは az afd origin create の --enable-private-link 等を示す一方、CLI リファレンス (調査日時点) にはそのパラメーターがなく --shared-private-link-resource になっていたため、CLI は書かずポータル手順のみとした。
+[azure-b] AVD の診断設定のカテゴリ内部名 (Connection・Error など) を記した公式ページを今回取得できなかったため、CLI 例はカテゴリ グループ allLogs で記述した。Bastion は monitor-bastion-reference の BastionAuditLogs を使った。
+[azure-b] Easy Auth (App Service 認証) の Entra ID プロバイダー追加は、認証 v2 と CLI 拡張の対応関係を確認しきれなかったため、CLI は確認用の az webapp auth show のみとした。
+[azure-b] Entra 側の操作 (Private Access のコネクタ・クイック アクセス・条件付きアクセス・診断設定) は Azure CLI のコマンドがないため、cli は空欄にして Entra 管理センターの操作場所を書いた。
+[azure-b] Windows 365 は AVD を接続に使う利用者専用の Cloud PC として limits に違いを記載した。料金は記載していない。
+[azure-b] 各方式の facts は 38〜45 件で SCHEMA の目安 (10〜30 件) を超えている。detail に書いた数値・既定値・提供終了日をそれぞれ検査済み anchor で裏付けるためで、いずれも ng=0。
