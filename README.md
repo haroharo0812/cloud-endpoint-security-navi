@@ -11,6 +11,8 @@ AWS / Azure の公式情報と、信頼できるセキュリティ情報 (CISA K
 - C# / .NET 10 WinForms (デザイナー不使用)・外部パッケージは Microsoft.Data.SqlClient だけ
 - 低スペック PC (Intel N95・メモリ 16GB で確認) でも 1 秒前後で起動する
 
+資料: [docs/仕様書.pdf](docs/仕様書.pdf) (25 頁・開発/運用/セキュリティ担当向け)・[docs/機能説明書.pdf](docs/機能説明書.pdf) (204 頁・画面ごとの使い方と収録 17 方式の全内容)。どちらも A4・しおり付き。
+
 ## 起動
 
 ```
@@ -149,6 +151,7 @@ tests/CloudSecNavi.Tests  xUnit (SQL Server 実機テストを含む。つなが
 db/01_create_schema.sql   SQL Server の表
 research/                 事前調査 (SCHEMA.md・verify_anchor.py・out/*.json・build_definitions.py)
 docs/screenshots          全タブの画面と全方式の図 (--shots で再生成)
+docs/build                仕様書・機能説明書の生成 (HTML → Edge で A4 PDF → しおり)
 ```
 
 ## 開発
@@ -158,4 +161,5 @@ dotnet test tests/CloudSecNavi.Tests
 python -I research/verify_anchor.py --json research/out/aws-a.json      … 一節が公式ページにあるか (アプリと同じ正規化)
 python -I research/build_definitions.py                                   … 調査結果から埋め込みの定義を作る
 dist\CloudSecNavi.exe --shots docs\screenshots                            … 画面と図を保存
+python docs/build/build_pdf.py                                            … 仕様書・機能説明書の PDF を作り直す (PyMuPDF・Edge が要る)
 ```
